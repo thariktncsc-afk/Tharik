@@ -204,5 +204,56 @@ console.log('\nThe data layer');
   unwatch();
 }
 
+console.log('\nA dropped connection, a large flush, a stale error (office, 2026-11-28, CRS 26 "Failed to fetch")');
+{
+  const realFetch = globalThis.fetch;
+  const posts = [];
+  // Wrap the stand-in: drop the next N POSTs (a TypeError, as Chrome throws),
+  // or let a POST land and then lose its answer.
+  let dropNext = 0, loseAnswer = false;
+  globalThis.fetch = async (url, init = {}) => {
+    if (init.method === 'POST') {
+      posts.push({ keepalive: !!init.keepalive, size: init.body.length });
+      if (init.keepalive && init.body.length > 65536) throw new TypeError('Failed to fetch'); // Chrome's 64 KB rule
+      if (dropNext > 0) { dropNext--; throw new TypeError('Failed to fetch'); }
+      if (loseAnswer) { loseAnswer = false; await realFetch(url, init); throw new TypeError('Failed to fetch'); }
+    }
+    return realFetch(url, init);
+  };
+
+  // 1. A connection that drops once is tried again and the save lands.
+  crsData.update('entryStore', (d) => { d['1_2026-11-27'] = { a: { BRA: { sales: 27 } } }; });
+  dropNext = 1; posts.length = 0;
+  check('a save whose connection drops once is sent again and lands', (await crsData.save()) === true && '1_2026-11-27' in server.rows.entryStore.data, JSON.stringify(posts));
+  check('...after two POSTs, with no error left', posts.length === 2 && !crsData.lastError, crsData.lastError);
+
+  // 2. Three drops in a row: a plain message, not "Failed to fetch", and the figures stay.
+  crsData.update('entryStore', (d) => { d['1_2026-11-28'] = { a: { BRA: { sales: 28 } } }; });
+  dropNext = 3;
+  check('a save that never reaches the server fails…', (await crsData.save()) === false);
+  check('…saying so in words, not "Failed to fetch"', /Could not reach the server/.test(crsData.lastError) && !/Failed to fetch/.test(crsData.lastError), crsData.lastError);
+  check('…and the figures are still on this screen to send', '1_2026-11-28' in crsData.get('entryStore') && !('1_2026-11-28' in server.rows.entryStore.data));
+  check('the next save carries them and clears the message', (await crsData.save()) === true && '1_2026-11-28' in server.rows.entryStore.data && !crsData.lastError);
+
+  // 3. A large flush when the tab is hidden goes as an ordinary request.
+  crsData.update('entryStore', (d) => { d['1_2026-11-29'] = { a: { BRA: { sales: 29, note: 'x'.repeat(80000) } } }; });
+  posts.length = 0;
+  check('a flush over 64 KB is sent without keepalive, and lands', (await crsData.save({ keepalive: true })) === true && posts[0]?.keepalive === false && posts[0].size > 65536, JSON.stringify(posts));
+  crsData.update('receiptStore', (d) => { d.push({ id: 3 }); });
+  posts.length = 0;
+  await crsData.save({ keepalive: true });
+  check('…a small one keeps keepalive', posts[0]?.keepalive === true, JSON.stringify(posts));
+
+  // 4. The write lands but its answer is lost; the retry meets a 409, finds it
+  //    stored, and must not leave the old error behind for the Save button.
+  crsData.update('entryStore', (d) => { d['1_2026-11-30'] = { a: { BRA: { sales: 30 } } }; });
+  loseAnswer = true; dropNext = 2;
+  const first = await crsData.save();
+  check('a write that landed but lost its answer…', first === false && '1_2026-11-30' in server.rows.entryStore.data, crsData.lastError);
+  check('…is found stored by the next save (a 409, then nothing to send)', (await crsData.saveConfirmed()) === true, crsData.lastError);
+  check('…and the Save button is told it is saved: no stale "Failed to fetch"', !crsData.lastError, crsData.lastError);
+  globalThis.fetch = realFetch;
+}
+
 console.log(`\n${failures ? `${failures} FAILED` : 'LIVE SYNC OK'}`);
 process.exitCode = failures ? 1 : 0;

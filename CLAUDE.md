@@ -2813,6 +2813,27 @@ move a revision (`useLiveRevision`) that the screens showing them re-fetch on.
 Not Supabase Realtime, for the same RLS reason as notifications.
 `verify:live-sync` drives the real data layer against a stand-in server.
 
+**A save never reports a stale or bare "Failed to fetch"** (office,
+2026-11-28: CRS 26's Save Remittance said "Failed to fetch" while the
+autosave had stored the remittance at 20:09 IST).
+- **A stale error.** When a write landed but its answer was lost, the retry
+  met a 409, rebased, and found nothing left to send. It returned without
+  clearing the old error, so the next Save press (nothing to send) reported
+  it. Rebasing to nothing now clears `lastError`.
+- **The hidden-tab flush.** It used `keepalive`, which Chrome caps at 64 KB.
+  Any flush carrying the day sheets (~2.7 MB, every shop in one row) failed
+  before sending, every time. Over `KEEPALIVE_MAX` it now goes as an
+  ordinary request.
+- **A dropped connection** (fetch's TypeError, no answer at all) is tried
+  twice more, 1 s and 3 s later. An answer the server gave is never retried,
+  and a write that landed is found by the 409 rebase, never stored twice.
+  Still unreachable → `NO_CONNECTION` in words; the figures stay on the
+  screen for the autosave.
+- `verify:live-sync` holds all four cases.
+- **Coming**: every save sends whole stores, and `entryStore` is 2.66 MB
+  (2026-11-28) and growing. Vercel refuses a request body over 4.5 MB, so
+  sending only the changed records is needed before that is reached.
+
 ## The save-success tick
 
 One popup for all three saves — Daily Sales, Monthly Sales and a Receipt.
