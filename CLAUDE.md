@@ -1411,6 +1411,26 @@ copies (kgs Total ÷ pack), not the grid's arithmetic.
   Preview = PDF on all five bag columns; a preview left open went 53 → 54
   when another tab saved.
 
+### Typed Receipt bags on a register row reach the statements
+
+Office, 2026-11-28 (`withRegisterReceipt`, monthlyRollup.ts).
+- **The fault**: CRS 26 November, keyed by month. BRA Receipt bags were
+  typed 100 for 4985 kg and saved twice, but the statements printed 99
+  (4985 ÷ 50). When a row's Receipt kgs come from the Receipt Register, the
+  roll-up re-worked its Receipt bags as kgs ÷ pack and dropped the typed
+  count. Every CRS 26 receipt row in October and November was one short.
+- **Now** a typed Receipt count is kept when the register's kgs equal the
+  kgs on the row (the same delivery). Total and Closing bags follow it.
+  Bags are re-derived only when the register moved the kgs.
+- **Openings unchanged** (office: "dont change opening"). The bag carry
+  (`bagRowFor`, bagChain.ts) still re-derives a register row's Receipt
+  bags, so next month's Opening stays as it was. CRS 26 October now closes
+  BRA at 22 bags while November opens at 21: the office's to settle.
+- Live, read only, October and November, every section of every shop:
+  only CRS 26's Page 2, B6, Free Com and Cost Com changed, in Receipt /
+  Total / Closing bag cells. November: BRA 21 + 100 = 121 − 64 = 57, PHH BRA
+  40 + 78 = 118 − 71 = 47, Wheat 43, Sugar 20, CYL 10, AAY 7. No kgs moved.
+
 ### Bag counts carry: last month's Closing bags are this month's Opening
 
 Office, 2026-10-01 (`src/lib/engine/bagChain.ts`, `npm run verify:bag-carry`).
