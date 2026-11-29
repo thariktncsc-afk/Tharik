@@ -42,8 +42,10 @@ const check = (label, ok, detail = '') => {
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clone = (v) => JSON.parse(JSON.stringify(v));
+const J = JSON.stringify;
 
 const { rebaseStore } = await import(pathToFileURL(join(root, 'src/lib/storeMerge.ts')).href);
+const { applyStorePatch } = await import(pathToFileURL(join(root, 'src/lib/statePatch.ts')).href);
 
 console.log('\nWhat survives a conflict (storeMerge.ts)');
 {
@@ -115,8 +117,14 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (u.pathname === '/api/state' && init.method === 'POST') {
     const body = JSON.parse(init.body);
+    server.lastBody = JSON.parse(init.body); // what was SENT, before the stand-in rebuilds the store
     const saved = {};
     const conflicts = [];
+    // As /api/state: a patch is laid over the row at the version the browser
+    // read (lib/statePatch.ts); another version is a conflict.
+    const stalePatch = Object.keys(body.patches ?? {}).filter((k) => (server.rows[k]?.version ?? 0) !== Number(body.versions[k] ?? 0));
+    if (stalePatch.length) return json(409, { error: 'conflict', conflicts: stalePatch, versions: {} });
+    for (const [k, p] of Object.entries(body.patches ?? {})) body.stores[k] = applyStorePatch(server.rows[k].data, p);
     for (const [k, value] of Object.entries(body.stores)) {
       const row = server.rows[k];
       const expected = Number(body.versions[k] ?? 0);
@@ -253,6 +261,40 @@ console.log('\nA dropped connection, a large flush, a stale error (office, 2026-
   check('…is found stored by the next save (a 409, then nothing to send)', (await crsData.saveConfirmed()) === true, crsData.lastError);
   check('…and the Save button is told it is saved: no stale "Failed to fetch"', !crsData.lastError, crsData.lastError);
   globalThis.fetch = realFetch;
+}
+
+console.log('\nOnly the records that changed (lib/statePatch.ts; office, 2026-11-29 "saving takes too long")');
+{
+  // A day-sheet store the size of every shop's month (≈ 300 sheets, well over the patch threshold).
+  const big = {};
+  for (let s = 1; s <= 30; s++) for (let d = 1; d <= 10; d++) big[`${s}_2026-10-${String(d).padStart(2, '0')}`] = { a: { BRA: { open: 100 * s, sales: d, note: 'x'.repeat(40) } } };
+  server.otherSaves('entryStore', (d) => ({ ...d, ...big }));
+  await crsData.poll();
+  const fullSize = JSON.stringify(crsData.get('entryStore')).length;
+
+  // One shop keys one day: only that record travels.
+  crsData.update('entryStore', (d) => { d['7_2026-10-11'] = { a: { BRA: { sales: 11 } } }; });
+  const ok1 = await crsData.save();
+  check('a day keyed is saved', ok1 === true && J(server.rows.entryStore.data['7_2026-10-11']) === J({ a: { BRA: { sales: 11 } } }));
+  const sent = JSON.stringify(server.lastBody).length;
+  check(`…sending only that record: ${sent} characters for a ${fullSize}-character store`, server.lastBody.patches?.entryStore && !('entryStore' in server.lastBody.stores) && sent < 1000, J(server.lastBody).slice(0, 200));
+  check('…and the database holds the whole store, every other shop\'s day untouched', Object.keys(big).every((k) => J(server.rows.entryStore.data[k]) === J(big[k])) && J(server.rows.entryStore.data) === J(crsData.get('entryStore')));
+
+  // A change to an existing record and a removal travel the same way.
+  crsData.update('entryStore', (d) => { d['3_2026-10-05'].a.BRA.sales = 99; delete d['4_2026-10-06']; });
+  check('an edited record and a removed one travel as set + del, and land', (await crsData.save()) === true && J(server.lastBody.patches.entryStore.del) === J(['4_2026-10-06']) && Object.keys(server.lastBody.patches.entryStore.set).join() === '3_2026-10-05' && server.rows.entryStore.data['3_2026-10-05'].a.BRA.sales === 99 && !('4_2026-10-06' in server.rows.entryStore.data));
+
+  // Someone else saves another shop's day in between: the patch is refused at
+  // the old version, rebased, and sent again — nobody's day is lost.
+  crsData.update('entryStore', (d) => { d['8_2026-10-12'] = { a: { BRA: { sales: 12 } } }; });
+  server.otherSaves('entryStore', (d) => ({ ...d, '9_2026-10-12': { a: { BRA: { sales: 9 } } } }));
+  server.calls.length = 0;
+  check('a patch that meets another shop\'s save is rebased and lands', (await crsData.save()) === true, server.calls.join(' → '));
+  check('…both days are in the database, and on this screen', '8_2026-10-12' in server.rows.entryStore.data && '9_2026-10-12' in server.rows.entryStore.data && '9_2026-10-12' in crsData.get('entryStore'));
+
+  // Arrays and small stores still go whole.
+  crsData.update('receiptStore', (d) => { d.push({ id: 99 }); });
+  check('the Receipt Register (an array) still goes whole', (await crsData.save()) === true && Array.isArray(server.lastBody.stores.receiptStore) && !server.lastBody.patches);
 }
 
 console.log(`\n${failures ? `${failures} FAILED` : 'LIVE SYNC OK'}`);

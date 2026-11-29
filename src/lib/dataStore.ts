@@ -25,6 +25,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { EngineUser } from '@/lib/authClient';
 import { rebaseStore } from '@/lib/storeMerge';
+import { diffStore, PATCH_MIN_CHARS, type StorePatch } from '@/lib/statePatch';
 
 export type StoreKey =
   | 'entryStore'
@@ -295,6 +296,33 @@ class CrsDataStore {
   }
 
   /**
+   * What actually goes over the wire for a save (lib/statePatch.ts). A large
+   * store keyed by record — the day sheets of every shop in one 2.7 MB row —
+   * goes as the records that differ from the copy this browser last saw from
+   * the server, and the keys it removed; arrays and small stores go whole.
+   * The server lays the patch over that same version (any other is a 409,
+   * rebased as before), so it ends up writing exactly the store that used to
+   * be sent whole. `payload` itself is unchanged: on success it is still what
+   * this browser records as the server's copy.
+   */
+  private wire(payload: { stores: Record<string, unknown>; versions: Record<string, number> }, hints: Record<string, unknown>) {
+    const stores: Record<string, unknown> = {};
+    const patches: Record<string, StorePatch> = {};
+    for (const [key, value] of Object.entries(payload.stores)) {
+      const base = this.serverJson[key as StoreKey];
+      const patch = base && base.length >= PATCH_MIN_CHARS && payload.versions[key] ? diffStore(JSON.parse(base), value) : null;
+      if (patch) patches[key] = patch;
+      else stores[key] = value;
+    }
+    return {
+      stores,
+      versions: payload.versions,
+      ...(Object.keys(patches).length ? { patches } : {}),
+      ...(Object.keys(hints).length ? { activity: { edited: hints } } : {}),
+    };
+  }
+
+  /**
    * POST a save, trying again on a dropped connection.
    *
    * A keepalive request (the flush when the tab is hidden) may carry at most
@@ -357,7 +385,7 @@ class CrsDataStore {
           return sent;
         }
 
-        const body = JSON.stringify(Object.keys(hints).length ? { ...payload, activity: { edited: hints } } : payload);
+        const body = JSON.stringify(this.wire(payload, hints));
         const r = await this.post(body, !!opts?.keepalive);
         const res = await r.json().catch(() => ({}));
 

@@ -2893,9 +2893,35 @@ autosave had stored the remittance at 20:09 IST).
   Still unreachable → `NO_CONNECTION` in words; the figures stay on the
   screen for the autosave.
 - `verify:live-sync` holds all four cases.
-- **Coming**: every save sends whole stores, and `entryStore` is 2.66 MB
-  (2026-11-28) and growing. Vercel refuses a request body over 4.5 MB, so
-  sending only the changed records is needed before that is reached.
+
+**A save sends only the records that changed** (office, 2026-11-29: "saving
+takes too long", every module, every user; `src/lib/statePatch.ts`).
+- **The cause**: every save posted whole stores. `entryStore` holds every
+  shop's day sheets in one row (2.7 MB), so a Daily save, a receipt, a
+  Gunny or Card Details save sent about 2.9 MB from the office or a phone,
+  close to Vercel's 4.5 MB request limit. The server then read the 2.7 MB
+  back once more after writing (`reconcileShops`).
+- **Now** a record store over `PATCH_MIN_CHARS` goes as a PATCH (`set`:
+  the records whose JSON differs from what this browser last saw from the
+  server; `del`: the keys it removed). `/api/state` lays it over the row
+  at the version the browser read; any other version is a 409, rebased as
+  before. From there `stores` holds the full store, and every guard, the
+  write, the activity log and the started-record work exactly as before.
+  Arrays (the Receipt Register, masters) and small stores still go whole.
+- `reconcileShops` is handed the day sheets just written; a retry reads
+  them fresh.
+- **Measured** with the real route on full live copies, each change sent
+  whole and as a patch: the same answer and the same data in the database.
+  Cases: admin new day / correction; shop user deposit added (200), another
+  shop's day (403), own saved day deleted (403); a stale patch (409); bad
+  input (400). Upload 2.89 MB → 3.4 KB, server time 130–170 → 85–100 ms.
+- `verify:live-sync`: one day keyed in a 111,000-character store sends
+  128 characters; an edit and a removal travel as set + del; a patch that
+  meets another shop's save is rebased and both days land; arrays go whole.
+- **Still whole**: the server writes the full row to Supabase, and
+  `crs_state_audit` keeps a full copy per version (1,386 of `entryStore`
+  by 2026-11-29). Writing patches in the database, or a row per shop, would
+  be the next step.
 
 ## The save-success tick
 
