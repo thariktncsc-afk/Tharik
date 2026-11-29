@@ -2390,6 +2390,42 @@ opens the date box in the row's Date cell, with Save and Cancel.
       September.
   - A date after today: nothing written. **No live receipt was moved.**
 
+### An administrator may edit a saved receipt in full
+
+Office, 2026-11-29 (`src/lib/engine/receiptEdit.ts`,
+`receipt/ReceiptEditor.tsx`, `npm run verify:receipt-edit`). Receipt
+Register → **✏️ Edit** (administrators only, beside 📅 Edit Date and
+Delete) opens a form: CRS shop, date (not after today), Regular /
+Advance, Receipt No., and every commodity line (add, remove, more, less;
+the Gunny / Poly switch where the Receipt page has one).
+- **In place**: the same id, one row; what it held is kept on the row
+  (`history`: who, when, the old figures). The activity log records old →
+  new for every field, the CRS included.
+- **Validated** (`receiptEditProblems`): a real date not after today; a
+  Receipt No. used once per shop (case and spaces ignored, the target
+  shop's own receipts); quantities above 0; commodities on the target
+  shop's Receipt list; at least one line (the whole receipt goes by
+  Delete); something actually changed. Monthly Entry's own month row
+  (`source: 'monthly-entry'`) has no Edit.
+- **Everything follows**, exactly as for a save, a delete or an Edit Date:
+  `republishMonth` for the OLD shop and date and for the NEW ones, from
+  the register before the edit (day sheets, a hand-keyed month's copy, the
+  projection, the chain from each date, Gunny). Daily / Monthly Entry,
+  Closing Stock, the DSS, COLL (Regular ↔ Advance) and the statements
+  read the register. The tick appears only after `saveConfirmed()`; a
+  refusal takes the stored receipt back on screen.
+- **Shop staff**: no Edit, and the ✕ that removes a line is gone too.
+  `/api/state` refuses their write when a SAVED receipt's shop, date,
+  Receipt No., type or lines differ (`savedReceiptEdits`; 403 and an
+  activity row). Adding a receipt is unchanged; Monthly Entry's row and a
+  removed receipt (the clear guard's) are not judged by it.
+- `verify:receipt-edit`: the rule, in place with history, quantity up /
+  down, a line added / removed, the date across months, the shop moved,
+  a number change moving no stock, Regular ↔ Advance (stock unchanged, COLL
+  out / back), the Receipt statement, the server guard field by field, the
+  stock guard passing the edit, the activity log and the wiring.
+- **Not checked in a browser** (it needs a sign-in): the form itself.
+
 **Correcting a saved receipt line** — `node tools/correct-receipt.mjs --crs=N
 --receipt-no=NO --move=FROM:TO,…` (dry run), then `--write`: moves a line's
 quantity to the commodity it belongs to on ONE receipt (date, number, type
@@ -3864,6 +3900,7 @@ npm run verify:oap-statement    Reports OAP / APS / ANP: shops with an entry onl
 npm run verify:carry-forward    previous month Closing → this month Opening on Monthly Entry, for administrators too; chain, then last month published
 npm run verify:commodity-scope  Commodity Master scope: All Shops / one shop, Order position, server read filter, admin-only master, keying guard, a shop's own commodity on its statements / PV / Receipt
 npm run verify:page2-fill       CRS Page 2 and B6 fill their A4 landscape page: one page, larger type, nothing clipped (worst case), CRS 29 too, builders untouched
+npm run verify:receipt-edit     Receipt Register Edit (admin): shop, date, type, Receipt No., every line; in place with history; stock / months / COLL / statements follow; shop staff refused
 npm run verify:receipt-date     Receipt Register Edit Date (admin): in place, both dates republished, chain / months / DSS / statements follow, activity row, shop staff refused
 npm run verify:bag-carry        bags carry: last month's Closing bags = this month's Opening, typed Opening wins, first month unchanged, statements via ctx.bagOpening
 npm run verify:bag-counts       Page 2 / Free Com / Cost Com / B6 print Monthly Sales' bag counts: saved counts, 52→53→54→52, OB + RC = TOT, TOT − SAL = CB

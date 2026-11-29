@@ -21,6 +21,7 @@ import { logEvent } from '@/lib/clearServer';
 import { CLEAR_STORE_KEY } from '@/lib/clearStore';
 import { diffStateWrite, readHints, refusedDraft } from '@/lib/activityLog/core';
 import { receiptDateMoves } from '@/lib/engine/receiptDate';
+import { savedReceiptEdits } from '@/lib/engine/receiptEdit';
 import { recordActivity } from '@/lib/activityLog/server';
 import { STOCK_INIT_KEY, shopsTouchedBy } from '@/lib/engine/stockInit';
 import { reconcileShops } from '@/lib/stockInitServer';
@@ -255,17 +256,25 @@ export async function POST(req: Request) {
         );
       }
 
-      // A saved receipt's DATE is an administrator's to change (Receipt
-      // Register → Edit Date; engine/receiptDate.ts). Moving it moves its
-      // stock between days and months, so shop staff are refused here, not
-      // merely shown no button.
+      // A SAVED receipt is an administrator's to change — its date (Edit
+      // Date; engine/receiptDate.ts) and, since 2026-11-29, its shop, Receipt
+      // No., type and every commodity line (Edit; engine/receiptEdit.ts). Each
+      // moves stock between days, months or shops, so shop staff are refused
+      // here, not merely shown no button. Adding a new receipt is unchanged.
       if ('receiptStore' in stores) {
         const moved = receiptDateMoves(stored.receiptStore, stores.receiptStore);
-        if (moved.length) {
+        const edited = savedReceiptEdits(stored.receiptStore, stores.receiptStore);
+        if (moved.length && edited.every((e) => e.fields.length === 1 && e.fields[0] === 'date')) {
           const m = moved[0];
           await logEvent(null, 'blocked', session, `Receipt date change refused: ${m.receiptNo} ${m.from} → ${m.to}`);
           await refuse('Receipt', m.crsId, `Refused: only an administrator may change a saved receipt's date (${m.receiptNo})`);
           return NextResponse.json({ error: 'Only an administrator may change a saved receipt’s date.' }, { status: 403 });
+        }
+        if (edited.length) {
+          const e = edited[0];
+          await logEvent(null, 'blocked', session, `Receipt edit refused: ${e.receiptNo} (${e.fields.join(', ')})`);
+          await refuse('Receipt', e.crsId, `Refused: only an administrator may change a saved receipt (${e.receiptNo}: ${e.fields.join(', ')})`);
+          return NextResponse.json({ error: 'Only an administrator may change a saved receipt.' }, { status: 403 });
         }
       }
     }
