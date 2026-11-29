@@ -541,7 +541,8 @@ function receiptDrafts(before: unknown, after: unknown): ActivityDraft[] {
     if (JSON.stringify(x) === JSON.stringify(y)) continue;
     const row = (y ?? x)!;
     const date = String(row.date ?? '');
-    const view = (r: Loose) => ({ 'Receipt no': r.receiptNo, Type: r.type === 'advance' ? 'Advance' : 'Regular', Date: dmy(String(r.date ?? '')), ...obj(r.items) });
+    // CRS too: an administrator's full edit (engine/receiptEdit.ts) may move a receipt to another shop.
+    const view = (r: Loose) => ({ CRS: r.crsId, 'Receipt no': r.receiptNo, Type: r.type === 'advance' ? 'Advance' : 'Regular', Date: dmy(String(r.date ?? '')), ...obj(r.items) });
     const changes = genericChanges(x ? view(x) : undefined, y ? view(y) : undefined);
     // An administrator's date correction (engine/receiptDate.ts): the same
     // receipt moved to another date — named so, with its number and both dates.

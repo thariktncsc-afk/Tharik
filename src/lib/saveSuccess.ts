@@ -113,6 +113,15 @@ export function receiptDateChanged(receiptId: number, receiptNo: string, from: s
   };
 }
 
+/** An administrator's full edit of a saved receipt (engine/receiptEdit.ts). `n` is the edit's count, so each edit ticks once. */
+export function receiptEdited(receiptId: number, receiptNo: string, date: string, n: number): SaveSuccessRequest {
+  return {
+    title: 'Receipt Updated Successfully',
+    detail: `Receipt ${receiptNo} (${fmtSavedDate(date)}) updated and saved.`,
+    key: `receipt-edit:${receiptId}:${n}`,
+  };
+}
+
 export function receiptSaved(receiptId: number, date: string): SaveSuccessRequest {
   return {
     title: 'Receipt Saved Successfully',

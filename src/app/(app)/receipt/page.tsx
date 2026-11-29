@@ -25,7 +25,7 @@ import { useMemo, useRef, useState } from 'react';
 import { crsData, useStore } from '@/lib/dataStore';
 import { appAlert, appConfirm } from '@/components/dialog';
 import { saveSuccess } from '@/components/SaveSuccess';
-import { receiptDateChanged, receiptSaved } from '@/lib/saveSuccess';
+import { receiptDateChanged, receiptEdited, receiptSaved } from '@/lib/saveSuccess';
 import { commodityListsFor, useCommodityLists, useCommodityMaster, useShops } from '@/lib/masters';
 import { useAuth } from '@/lib/authClient';
 import { CRS29_STOCK, DSS_A, DSS_B, isCrs29, type Commodity, type DayEntry } from '@/lib/engine/commodities';
@@ -38,6 +38,8 @@ import { PACK_SWITCHABLE } from '@/lib/engine/gunnyPack';
 import { refreshGunnyFor } from '@/lib/gunnyRefresh';
 import { dmy, dmyFromLocale } from '@/lib/dateFormat';
 import { moveReceiptDate, receiptDateProblem } from '@/lib/engine/receiptDate';
+import { applyReceiptEdit, describeReceiptEdit, fieldsOf, receiptEditProblems, type ReceiptFields } from '@/lib/engine/receiptEdit';
+import ReceiptEditor from './ReceiptEditor';
 
 type ShopRec = { name: string };
 type ReceiptRec = {
@@ -50,6 +52,8 @@ type ReceiptRec = {
   type?: 'regular' | 'advance';
   /** 'monthly-entry' on the row Monthly Entry writes for a whole month. */
   source?: string;
+  /** What an administrator's full edit replaced, newest last (engine/receiptEdit.ts). */
+  history?: unknown[];
 };
 
 type PackType = 'GUNNY' | 'CBOX' | 'POLY';
@@ -123,6 +127,8 @@ export default function ReceiptPage() {
   /** The receipt whose date an administrator is changing, and the date typed so far. */
   const [dateEdit, setDateEdit] = useState<{ id: number; value: string } | null>(null);
   const dateSaving = useRef(false);
+  const [editing, setEditing] = useState<ReceiptRec | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
 
   const formCrsId = crsVal ? Number(crsVal) : null;
   const formLists = useCommodityLists(formCrsId);
@@ -447,6 +453,66 @@ export default function ReceiptPage() {
       saveSuccess(receiptDateChanged(rec.id, rec.receiptNo, from, to));
     } finally {
       dateSaving.current = false;
+    }
+  };
+
+  /**
+   * An administrator's full edit of a saved receipt (engine/receiptEdit.ts):
+   * shop, date, type, Receipt No. and every line. The SAME row is updated —
+   * nothing duplicated — with what it held kept in its `history`. Then the
+   * month of the old shop and date and of the new ones is republished and the
+   * chain rebuilt from each, exactly as a save, a delete or an Edit Date does,
+   * so Daily / Monthly Entry, Closing Stock, the DSS, Gunny and the statements
+   * follow. The tick appears only once the database has it; a refusal (the
+   * server) takes the stored receipt back on screen.
+   */
+  const saveEdit = async (rec: ReceiptRec, draft: ReceiptFields) => {
+    if (!isAdmin || editSaving) return;
+    const allowedFor = (cid: number) => {
+      const l = commodityListsFor(commodityMaster, cid);
+      return new Set([...l.a, ...l.b].map((c) => c.id).filter((id) => !EXCLUDED.has(id)));
+    };
+    const register = crsData.get<ReceiptRec[]>('receiptStore') ?? [];
+    const problems = receiptEditProblems(register, rec.id, draft, allowedFor(draft.crsId), todayIso());
+    if (problems.length) {
+      void appAlert({ title: 'Receipt not changed', tone: 'warning', message: problems.join('\n') });
+      return;
+    }
+    const before = fieldsOf(rec);
+    const lines = describeReceiptEdit(before, draft, commName, dmy);
+    const ok = await appConfirm({
+      title: `Update receipt ${rec.receiptNo}`,
+      confirmLabel: 'Save changes',
+      message: `${lines.join('\n')}\n\nThe receipt is updated in place. Daily Entry, Monthly Entry, the DSS, Gunny Stock and the statements are recalculated.`,
+    });
+    if (!ok) return;
+    // Re-read after the dialog: the receipt may have changed (or gone) meanwhile.
+    const fresh = crsData.get<ReceiptRec[]>('receiptStore') ?? [];
+    const now = fresh.find((x) => x.id === rec.id);
+    if (!now || JSON.stringify(fieldsOf(now)) !== JSON.stringify(before)) {
+      setBanner(`⚠ Receipt ${rec.receiptNo} changed while confirming — nothing was saved. Check the list and edit again.`);
+      return;
+    }
+    setEditSaving(true);
+    try {
+      const by = user?.fullName || user?.username || 'admin';
+      crsData.set('receiptStore', applyReceiptEdit(fresh, rec.id, draft, by, new Date().toISOString()));
+      // The months it leaves and joins — one call when the shop and month are the same.
+      const touched = new Map<string, [number, string]>();
+      for (const [c, d] of [[before.crsId, before.date], [draft.crsId, draft.date]] as [number, string][]) touched.set(`${c}|${d}`, [c, d]);
+      for (const [c, d] of touched.values()) republishMonth(c, d, fresh);
+      if (!(await crsData.saveConfirmed())) {
+        setBanner(refusal(`Receipt ${rec.receiptNo} was NOT changed`));
+        return;
+      }
+      setEditing(null);
+      setFilterMonth(draft.date.slice(0, 7));
+      if (filterCrs && !isCrsUser) setFilterCrs(String(draft.crsId));
+      setBanner(`✓ Receipt ${draft.receiptNo.trim()} updated — Daily and Monthly Entry, the DSS and the statements recalculated.`);
+      setTimeout(() => setBanner(''), 5000);
+      saveSuccess(receiptEdited(rec.id, draft.receiptNo.trim(), draft.date, ((now.history?.length ?? 0) as number) + 1));
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -783,6 +849,8 @@ export default function ReceiptPage() {
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 3, background: '#E0F2FE', color: '#0369A1', fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 4, margin: 2 }}
                       >
                         {commName(id)}: {Number(it.qty).toFixed(3)}
+                        {/* A saved receipt is an administrator's to change (the server refuses anyone else). */}
+                        {isAdmin ? (
                         <button
                           className="rcp-chip-x"
                           onClick={() => void deleteItem(r, id)}
@@ -791,6 +859,7 @@ export default function ReceiptPage() {
                         >
                           ✕
                         </button>
+                        ) : null}
                       </span>
                     ))}
                   </td>
@@ -804,6 +873,17 @@ export default function ReceiptPage() {
                         style={{ background: '#fff', border: '1px solid #93C5FD', color: '#0369A1', padding: '5px 10px', borderRadius: 6, fontSize: 12, cursor: 'pointer', fontWeight: 600, marginBottom: 6, whiteSpace: 'nowrap' }}
                       >
                         📅 Edit Date
+                      </button>
+                    ) : null}
+                    {/* The full edit: shop, date, type, Receipt No. and every line (engine/receiptEdit.ts). */}
+                    {isAdmin && r.source !== 'monthly-entry' && dateEdit?.id !== r.id ? (
+                      <button
+                        onClick={() => setEditing(r)}
+                        title="Edit this receipt (administrators only)"
+                        data-receipt-edit
+                        style={{ background: '#fff', border: '1px solid #A5B4FC', color: '#4338CA', padding: '5px 10px', borderRadius: 6, fontSize: 12, cursor: 'pointer', fontWeight: 600, marginBottom: 6, whiteSpace: 'nowrap', display: 'block', width: '100%' }}
+                      >
+                        ✏️ Edit
                       </button>
                     ) : null}
                     <button
@@ -820,6 +900,18 @@ export default function ReceiptPage() {
           </table>
         )}
       </div>
+      {editing && isAdmin ? (
+        <ReceiptEditor
+          key={editing.id}
+          rec={editing}
+          shopIds={shopIds}
+          shopLabel={shopLabel}
+          today={todayIso()}
+          saving={editSaving}
+          onCancel={() => setEditing(null)}
+          onSave={(draft) => void saveEdit(editing, draft)}
+        />
+      ) : null}
     </div>
   );
 }

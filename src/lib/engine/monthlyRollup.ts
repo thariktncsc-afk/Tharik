@@ -248,9 +248,14 @@ export function dailyRollupForMonth(
  * follows Monthly Entry's own rule (total − sales − cs) rather than the daily
  * one, because that is where these values were keyed.
  *
- * The office's own bag counts for Opening and Sales are kept; the three that
- * move with the receipt are re-derived, since the stored ones describe the
- * figure that was just replaced.
+ * The office's own bag counts for Opening and Sales are kept. The Receipt
+ * bags are kept too when the register's kgs are the kgs typed on the row:
+ * the typed count describes that same delivery (office, 2026-11-28 — CRS 26
+ * November typed 100 bags for 4985 kg BRA, saved twice, and the statements
+ * printed 99 = 4985 ÷ 50; all six of its receipt rows were one short).
+ * Total and Closing bags then follow the grid's arithmetic. Only when the
+ * register moved the kgs are the bags re-derived, since a typed count then
+ * describes the figure that was replaced.
  */
 export function withRegisterReceipt(m: MonthlyRec, receipt: number, id: string): MonthlyRec {
   const open = Number(m.open) || 0;
@@ -258,6 +263,11 @@ export function withRegisterReceipt(m: MonthlyRec, receipt: number, id: string):
   const cs = Number(m.cs) || 0;
   const total = open + receipt + (Number(m.excess) || 0) - (Number(m.shortage) || 0) - (Number(m.transfer) || 0);
   const close = total - sales - cs;
+  const typedBags = Math.abs((Number(m.receipt) || 0) - receipt) < 0.0005 && Number.isFinite(Number(m.g_receipt)) && m.g_receipt !== undefined;
+  if (typedBags) {
+    const gTotal = (Number(m.g_open) || 0) + Number(m.g_receipt);
+    return { ...m, receipt, total, close, g_total: gTotal, g_close: gTotal - (Number(m.g_sales) || 0) - (Number(m.g_cs) || 0) };
+  }
   return {
     ...m,
     receipt,
