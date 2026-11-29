@@ -21,6 +21,8 @@ import { logEvent } from '@/lib/clearServer';
 import { CLEAR_STORE_KEY } from '@/lib/clearStore';
 import { diffStateWrite, readHints, refusedDraft } from '@/lib/activityLog/core';
 import { receiptDateMoves } from '@/lib/engine/receiptDate';
+import { savedReceiptEdits } from '@/lib/engine/receiptEdit';
+import { applyStorePatch, isStorePatch, type StorePatch } from '@/lib/statePatch';
 import { recordActivity } from '@/lib/activityLog/server';
 import { STOCK_INIT_KEY, shopsTouchedBy } from '@/lib/engine/stockInit';
 import { reconcileShops } from '@/lib/stockInitServer';
@@ -136,7 +138,7 @@ export async function POST(req: Request) {
   const session = await requireSession();
   if (!session) return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
 
-  let body: { stores?: Record<string, unknown>; versions?: Record<string, number> };
+  let body: { stores?: Record<string, unknown>; patches?: Record<string, unknown>; versions?: Record<string, number> };
   try {
     body = await req.json();
   } catch {
@@ -146,6 +148,31 @@ export async function POST(req: Request) {
   const stores = body.stores ?? {};
   const versions = body.versions ?? {};
   const db = supabaseAdmin();
+
+  // ── Patches: only the records that changed (lib/statePatch.ts) ───────────
+  // A large record store arrives as the records to set and the keys to drop.
+  // It is laid over the row AS STORED AT THE VERSION THE BROWSER READ; any
+  // other version is a conflict, answered as every conflict is (409 → the data
+  // layer rebases and sends again). After this, `stores` holds the full store
+  // and everything below — every guard, the write, the activity log — works
+  // exactly as it did when the browser sent the whole store.
+  const preloaded: Record<string, { data: unknown; version: number }> = {};
+  const patches = Object.entries(body.patches ?? {}).filter(([k]) => ALLOWED_KEYS.has(k));
+  if (patches.length) {
+    if (patches.some(([k, p]) => !isStorePatch(p) || k in stores)) return NextResponse.json({ error: 'Malformed request.' }, { status: 400 });
+    const { data: rows, error } = await db.from('crs_state').select('store_key, data, version').eq('scope', 'global').in('store_key', patches.map(([k]) => k));
+    if (error) return NextResponse.json({ error: 'Could not read state.' }, { status: 500 });
+    const byKey = new Map((rows ?? []).map((r) => [r.store_key as string, r]));
+    const stalePatches = patches.filter(([k]) => Number(byKey.get(k)?.version ?? 0) !== Number(versions[k] ?? 0) || !byKey.has(k)).map(([k]) => k);
+    if (stalePatches.length) {
+      return NextResponse.json({ error: 'Someone else saved these first.', conflicts: stalePatches, versions: {} }, { status: 409 });
+    }
+    for (const [k, p] of patches) {
+      const row = byKey.get(k)!;
+      preloaded[k] = { data: row.data, version: Number(row.version) };
+      stores[k] = applyStorePatch(row.data, p as StorePatch);
+    }
+  }
   const savedVersions: Record<string, number> = {};
   const conflicts: string[] = [];
 
@@ -187,13 +214,13 @@ export async function POST(req: Request) {
       ...(needsRegister || 'receiptStore' in stores ? ['__commodityMaster'] : []),
       ...('entryStore' in stores ? ['inspectionStore'] : []),
     ];
-    const read = [...new Set([...touched, ...alsoRead])];
+    // A patched store was read a moment ago at the browser's version — not read twice.
+    const read = [...new Set([...touched, ...alsoRead])].filter((k) => !(k in preloaded));
 
-    const { data: current } = await db
-      .from('crs_state')
-      .select('store_key, data, version')
-      .eq('scope', 'global')
-      .in('store_key', read);
+    const { data: fetched } = read.length
+      ? await db.from('crs_state').select('store_key, data, version').eq('scope', 'global').in('store_key', read)
+      : { data: [] as { store_key: string; data: unknown; version: number }[] };
+    const current = [...(fetched ?? []), ...Object.entries(preloaded).map(([store_key, r]) => ({ store_key, data: r.data, version: r.version }))];
 
     stored = {};
     const stale: string[] = [];
@@ -255,17 +282,25 @@ export async function POST(req: Request) {
         );
       }
 
-      // A saved receipt's DATE is an administrator's to change (Receipt
-      // Register → Edit Date; engine/receiptDate.ts). Moving it moves its
-      // stock between days and months, so shop staff are refused here, not
-      // merely shown no button.
+      // A SAVED receipt is an administrator's to change — its date (Edit
+      // Date; engine/receiptDate.ts) and, since 2026-11-29, its shop, Receipt
+      // No., type and every commodity line (Edit; engine/receiptEdit.ts). Each
+      // moves stock between days, months or shops, so shop staff are refused
+      // here, not merely shown no button. Adding a new receipt is unchanged.
       if ('receiptStore' in stores) {
         const moved = receiptDateMoves(stored.receiptStore, stores.receiptStore);
-        if (moved.length) {
+        const edited = savedReceiptEdits(stored.receiptStore, stores.receiptStore);
+        if (moved.length && edited.every((e) => e.fields.length === 1 && e.fields[0] === 'date')) {
           const m = moved[0];
           await logEvent(null, 'blocked', session, `Receipt date change refused: ${m.receiptNo} ${m.from} → ${m.to}`);
           await refuse('Receipt', m.crsId, `Refused: only an administrator may change a saved receipt's date (${m.receiptNo})`);
           return NextResponse.json({ error: 'Only an administrator may change a saved receipt’s date.' }, { status: 403 });
+        }
+        if (edited.length) {
+          const e = edited[0];
+          await logEvent(null, 'blocked', session, `Receipt edit refused: ${e.receiptNo} (${e.fields.join(', ')})`);
+          await refuse('Receipt', e.crsId, `Refused: only an administrator may change a saved receipt (${e.receiptNo}: ${e.fields.join(', ')})`);
+          return NextResponse.json({ error: 'Only an administrator may change a saved receipt.' }, { status: 403 });
         }
       }
     }
@@ -316,6 +351,7 @@ export async function POST(req: Request) {
   // The activity log compares what was stored with what is written. Protected
   // stores were read for the guards above; a master being written is read now,
   // before it is overwritten.
+  for (const [k, r] of Object.entries(preloaded)) if (!(k in stored)) stored = { ...stored, [k]: r.data };
   const unread = Object.keys(stores).filter((k) => ALLOWED_KEYS.has(k) && !(k in stored) && k !== '__counters');
   if (unread.length) {
     const { data: prior } = await db.from('crs_state').select('store_key, data').eq('scope', 'global').in('store_key', unread);
@@ -384,7 +420,8 @@ export async function POST(req: Request) {
   // the write, so a refused or conflicting save never changes it.
   if ('entryStore' in landed) {
     const shops = shopsTouchedBy(stored.entryStore, landed.entryStore);
-    if (shops.length) await reconcileShops(shops, session.username);
+    // Handed the day sheets just written, so it does not read 2.7 MB again.
+    if (shops.length) await reconcileShops(shops, session.username, landed.entryStore);
   }
 
   if (conflicts.length) {

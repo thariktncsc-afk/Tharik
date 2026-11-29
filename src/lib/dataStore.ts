@@ -25,6 +25,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { EngineUser } from '@/lib/authClient';
 import { rebaseStore } from '@/lib/storeMerge';
+import { diffStore, PATCH_MIN_CHARS, type StorePatch } from '@/lib/statePatch';
 
 export type StoreKey =
   | 'entryStore'
@@ -79,6 +80,16 @@ const FLUSH_TRIES = 4;
 
 /** A save that keeps meeting fresh conflicts gives up after this many rounds. */
 const REBASE_ROUNDS = 3;
+
+/** A keepalive request may carry 64 KB; a little under it, for the headers. */
+const KEEPALIVE_MAX = 60_000;
+
+/** Waits before trying a save again whose connection dropped (see `post`). */
+const RETRY_DELAYS_MS = [1000, 3000];
+
+/** What a save that never reached the server says, in place of "Failed to fetch". */
+export const NO_CONNECTION =
+  'Could not reach the server — the internet connection dropped. Your figures are still on this screen and are sent again automatically; press Save once the connection is back.';
 
 type Fetched = { stores: Record<string, unknown>; versions: Record<string, number> };
 type EditHints = Record<string, Record<string, 'edited' | 'closed'>>;
@@ -284,6 +295,64 @@ class CrsDataStore {
     return false;
   }
 
+  /**
+   * What actually goes over the wire for a save (lib/statePatch.ts). A large
+   * store keyed by record — the day sheets of every shop in one 2.7 MB row —
+   * goes as the records that differ from the copy this browser last saw from
+   * the server, and the keys it removed; arrays and small stores go whole.
+   * The server lays the patch over that same version (any other is a 409,
+   * rebased as before), so it ends up writing exactly the store that used to
+   * be sent whole. `payload` itself is unchanged: on success it is still what
+   * this browser records as the server's copy.
+   */
+  private wire(payload: { stores: Record<string, unknown>; versions: Record<string, number> }, hints: Record<string, unknown>) {
+    const stores: Record<string, unknown> = {};
+    const patches: Record<string, StorePatch> = {};
+    for (const [key, value] of Object.entries(payload.stores)) {
+      const base = this.serverJson[key as StoreKey];
+      const patch = base && base.length >= PATCH_MIN_CHARS && payload.versions[key] ? diffStore(JSON.parse(base), value) : null;
+      if (patch) patches[key] = patch;
+      else stores[key] = value;
+    }
+    return {
+      stores,
+      versions: payload.versions,
+      ...(Object.keys(patches).length ? { patches } : {}),
+      ...(Object.keys(hints).length ? { activity: { edited: hints } } : {}),
+    };
+  }
+
+  /**
+   * POST a save, trying again on a dropped connection.
+   *
+   * A keepalive request (the flush when the tab is hidden) may carry at most
+   * 64 KB — Chrome refuses a larger one outright with "Failed to fetch",
+   * before sending anything. The day sheets of every shop share one store of
+   * ~2.7 MB, so any flush carrying them failed every time and left that error
+   * behind (office, 2026-11-28, CRS 26). A larger body goes as an ordinary
+   * request. A connection that drops (no answer at all) is tried twice more,
+   * 1 s and then 3 s later; any answer the server DID give is returned as it
+   * is — a 409 is rebased by the caller, so a write that landed before the
+   * connection dropped is never stored twice.
+   */
+  private async post(body: string, keepalive: boolean): Promise<Response> {
+    const init: RequestInit = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      keepalive: keepalive && body.length < KEEPALIVE_MAX,
+    };
+    if (keepalive) return fetch('/api/state', init); // the page is going away: no waiting
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await fetch('/api/state', init);
+      } catch (err) {
+        if (!(err instanceof TypeError) || attempt >= RETRY_DELAYS_MS.length) throw err;
+        await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+      }
+    }
+  }
+
   save(opts?: { keepalive?: boolean }): Promise<boolean> {
     if (this.status !== 'ready' || this.saving) return Promise.resolve(false);
     if (!this.collectChanged()) return Promise.resolve(false);
@@ -304,18 +373,21 @@ class CrsDataStore {
       for (let round = 0; round < REBASE_ROUNDS; round++) {
         const payload = this.collectChanged();
         // Nothing left to send after a rebase: somebody saved the same thing.
+        // What this screen holds IS stored, so an earlier failure's message
+        // no longer applies (it used to survive and be shown by the next Save
+        // button press as "Failed to fetch" — office, 2026-11-28, CRS 26).
         if (!payload) {
           sent = round > 0;
+          if (sent && this.lastError) {
+            this.lastError = '';
+            this.emit();
+          }
           return sent;
         }
 
-        const r = await fetch('/api/state', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(Object.keys(hints).length ? { ...payload, activity: { edited: hints } } : payload),
-          keepalive: !!opts?.keepalive,
-        });
-        const body = await r.json().catch(() => ({}));
+        const body = JSON.stringify(this.wire(payload, hints));
+        const r = await this.post(body, !!opts?.keepalive);
+        const res = await r.json().catch(() => ({}));
 
         if (r.status === 409) {
           // Someone else wrote first. Every shop shares these rows, so this is
@@ -323,12 +395,12 @@ class CrsDataStore {
           // conflicting store is fetched and this client's changes laid over
           // it (storeMerge.ts) — then sent again. Reloading instead would throw
           // away the sheet the clerk just watched save.
-          const landed = (body?.versions ?? {}) as Record<string, number>;
+          const landed = (res?.versions ?? {}) as Record<string, number>;
           for (const key of Object.keys(landed) as StoreKey[]) {
             this.versions[key] = landed[key];
             this.serverJson[key] = JSON.stringify(payload.stores[key]);
           }
-          const conflicts = (Array.isArray(body?.conflicts) ? (body.conflicts as string[]) : Object.keys(payload.stores)).filter((k) => !(k in landed));
+          const conflicts = (Array.isArray(res?.conflicts) ? (res.conflicts as string[]) : Object.keys(payload.stores)).filter((k) => !(k in landed));
           if (conflicts.length) {
             const fresh = await this.fetchStores(conflicts);
             if (!fresh) {
@@ -348,15 +420,15 @@ class CrsDataStore {
           // the audit trail with the same rejection. Take the server's copy back
           // and keep the reason: load() clears lastError on the way through.
           sent = true; // refused for good — its hints go with it
-          const why = body?.error || 'That change was refused.';
+          const why = res?.error || 'That change was refused.';
           await this.load();
           this.lastError = why;
           this.emit();
           return false;
         }
-        if (!r.ok) throw new Error(body?.error || `server returned ${r.status}`);
+        if (!r.ok) throw new Error(res?.error || `server returned ${r.status}`);
 
-        const vs = (body?.versions ?? {}) as Record<string, number>;
+        const vs = (res?.versions ?? {}) as Record<string, number>;
         for (const key of Object.keys(payload.stores) as StoreKey[]) {
           if (vs[key] !== undefined) this.versions[key] = vs[key];
           this.serverJson[key] = JSON.stringify(payload.stores[key]);
@@ -369,7 +441,15 @@ class CrsDataStore {
       }
       return false;
     } catch (err) {
-      this.lastError = err instanceof Error ? err.message : String(err);
+      // fetch() rejects with a TypeError ("Failed to fetch") only when no
+      // answer came back at all — the connection dropped. Say that in words;
+      // the figures stay on the screen and the autosave sends them again.
+      this.lastError =
+        err instanceof TypeError
+          ? NO_CONNECTION
+          : err instanceof Error
+            ? err.message
+            : String(err);
       this.emit();
       return false;
     } finally {

@@ -21,15 +21,20 @@ export async function loadStockInit(): Promise<StockInit> {
 }
 
 /** Reconcile these shops against the stored entryStore. Returns what changed. */
-export async function reconcileShops(shops: number[], by: string): Promise<StockInitChange[]> {
+/**
+ * `written`: the day sheets the caller has just written (/api/state), used on the
+ * first round instead of reading the 2.7 MB row back; a retry reads it fresh.
+ */
+export async function reconcileShops(shops: number[], by: string, written?: unknown): Promise<StockInitChange[]> {
   if (!shops.length) return [];
   const db = supabaseAdmin();
   for (let round = 0; round < 4; round++) {
     try {
-      const { data: rows, error } = await db.from('crs_state').select('store_key, data, version').eq('scope', 'global').in('store_key', [STOCK_INIT_KEY, 'entryStore']);
+      const useWritten = round === 0 && written && typeof written === 'object';
+      const { data: rows, error } = await db.from('crs_state').select('store_key, data, version').eq('scope', 'global').in('store_key', useWritten ? [STOCK_INIT_KEY] : [STOCK_INIT_KEY, 'entryStore']);
       if (error) throw error;
       const initRow = rows?.find((r) => r.store_key === STOCK_INIT_KEY);
-      const entry = rows?.find((r) => r.store_key === 'entryStore')?.data ?? {};
+      const entry = (useWritten ? written : rows?.find((r) => r.store_key === 'entryStore')?.data) ?? {};
       const { next, changes } = reconcileStockInit(readStockInit(initRow?.data), entry, shops, by, new Date().toISOString());
       if (!changes.length) return [];
 

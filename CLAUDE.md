@@ -1411,6 +1411,33 @@ copies (kgs Total ÷ pack), not the grid's arithmetic.
   Preview = PDF on all five bag columns; a preview left open went 53 → 54
   when another tab saved.
 
+### Typed Receipt bags on a register row reach the statements
+
+Office, 2026-11-28 (`withRegisterReceipt`, monthlyRollup.ts).
+- **The fault**: CRS 26 November, keyed by month. BRA Receipt bags were
+  typed 100 for 4985 kg and saved twice, but the statements printed 99
+  (4985 ÷ 50). When a row's Receipt kgs come from the Receipt Register, the
+  roll-up re-worked its Receipt bags as kgs ÷ pack and dropped the typed
+  count. Every CRS 26 receipt row in October and November was one short.
+- **Now** a typed Receipt count is kept when the register's kgs equal the
+  kgs on the row (the same delivery). Total and Closing bags follow it.
+  Bags are re-derived only when the register moved the kgs.
+- **Monthly Sales shows it too** (`bagRowFor`, bagChain.ts): the grid
+  keeps the typed Receipt count by the same rule, so screen = statement.
+- **Openings unchanged** (office: "dont change opening"). Only the CARRY
+  into next month (`carriedBagsFor` → `monthBags(…, forCarry)`) still
+  re-derives a register row's Receipt bags, so no Opening moved. CRS 26
+  October now closes BRA at 22 bags while November opens at 21: the
+  office's to settle.
+- **Audit, 2026-11-29** (live, read only, September–November, 29 shops,
+  CRS 29's own Page 2 aside): 6,160 figures, each Monthly Sales figure (kgs
+  and bags, from Daily or Monthly Entry, and every typed bag count) against
+  the cell CRS Page 2 prints. 0 mismatches.
+- Live, read only, October and November, every section of every shop:
+  only CRS 26's Page 2, B6, Free Com and Cost Com changed, in Receipt /
+  Total / Closing bag cells. November: BRA 21 + 100 = 121 − 64 = 57, PHH BRA
+  40 + 78 = 118 − 71 = 47, Wheat 43, Sugar 20, CYL 10, AAY 7. No kgs moved.
+
 ### Bag counts carry: last month's Closing bags are this month's Opening
 
 Office, 2026-10-01 (`src/lib/engine/bagChain.ts`, `npm run verify:bag-carry`).
@@ -1765,6 +1792,22 @@ its caption (`p`: `"RICE CARD : "`, `"POLICE RECEIPT FOR THE MONTH OF "`,
   - **Preview = Print = PDF**: the preview runs the same `fillSheets` on the
     same wrapper (`SheetPreview`), and Print / 📄 PDF are the server's
     headless-Chrome PDF of the print document, which carries the fill script.
+- **The fill re-measures once fonts are in, and in print** (office,
+  2026-11-02: CRS 23 October's Page 2 PDF came out cut at the right).
+  - `fillSheets` ran once, while the page was still loading. A sheet sized
+    for one face no longer fits when a wider face arrives later, and the
+    server's Chrome substitutes its own fonts for Calibri.
+  - Reproduced locally by loading a wider "Calibri" late: Page 2's headings
+    were clipped.
+  - Now `FILL_SCRIPT` runs again on `document.fonts.ready` and on
+    `beforeprint`. `htmlToPdf` re-runs it in print media
+    (`REFILL_SCRIPT`) just before `page.pdf()`. A table wider than its box
+    also counts as clipped, so the zoom never carries columns off the paper.
+  - **CRS Page 2's POLICE row had 16 cells, not 17**: its amount printed
+    under RATE, and its last CLOSING cell was missing, breaking the
+    right-hand border. It now has 17, with the amount under AMOUNT. Live
+    October: only that row changed, on 29 shops' Page 2.
+  - Not proven on Vercel; the first deployed PDF is the test.
 - **Remittance and Sale Tax stretch to the foot of the page**
   (`stretchesToPage`, office request 2026-09-21; COLL too). They are fit-to-page,
   which only shrinks, so `fillSheets` enlarges them as far as the width
@@ -2347,6 +2390,42 @@ opens the date box in the row's Date cell, with Save and Cancel.
       September.
   - A date after today: nothing written. **No live receipt was moved.**
 
+### An administrator may edit a saved receipt in full
+
+Office, 2026-11-29 (`src/lib/engine/receiptEdit.ts`,
+`receipt/ReceiptEditor.tsx`, `npm run verify:receipt-edit`). Receipt
+Register → **✏️ Edit** (administrators only, beside 📅 Edit Date and
+Delete) opens a form: CRS shop, date (not after today), Regular /
+Advance, Receipt No., and every commodity line (add, remove, more, less;
+the Gunny / Poly switch where the Receipt page has one).
+- **In place**: the same id, one row; what it held is kept on the row
+  (`history`: who, when, the old figures). The activity log records old →
+  new for every field, the CRS included.
+- **Validated** (`receiptEditProblems`): a real date not after today; a
+  Receipt No. used once per shop (case and spaces ignored, the target
+  shop's own receipts); quantities above 0; commodities on the target
+  shop's Receipt list; at least one line (the whole receipt goes by
+  Delete); something actually changed. Monthly Entry's own month row
+  (`source: 'monthly-entry'`) has no Edit.
+- **Everything follows**, exactly as for a save, a delete or an Edit Date:
+  `republishMonth` for the OLD shop and date and for the NEW ones, from
+  the register before the edit (day sheets, a hand-keyed month's copy, the
+  projection, the chain from each date, Gunny). Daily / Monthly Entry,
+  Closing Stock, the DSS, COLL (Regular ↔ Advance) and the statements
+  read the register. The tick appears only after `saveConfirmed()`; a
+  refusal takes the stored receipt back on screen.
+- **Shop staff**: no Edit, and the ✕ that removes a line is gone too.
+  `/api/state` refuses their write when a SAVED receipt's shop, date,
+  Receipt No., type or lines differ (`savedReceiptEdits`; 403 and an
+  activity row). Adding a receipt is unchanged; Monthly Entry's row and a
+  removed receipt (the clear guard's) are not judged by it.
+- `verify:receipt-edit`: the rule, in place with history, quantity up /
+  down, a line added / removed, the date across months, the shop moved,
+  a number change moving no stock, Regular ↔ Advance (stock unchanged, COLL
+  out / back), the Receipt statement, the server guard field by field, the
+  stock guard passing the edit, the activity log and the wiring.
+- **Not checked in a browser** (it needs a sign-in): the form itself.
+
 **Correcting a saved receipt line** — `node tools/correct-receipt.mjs --crs=N
 --receipt-no=NO --move=FROM:TO,…` (dry run), then `--write`: moves a line's
 quantity to the commodity it belongs to on ONE receipt (date, number, type
@@ -2796,6 +2875,53 @@ near-simultaneous saves. Clear requests and payment orders are not stores: they
 move a revision (`useLiveRevision`) that the screens showing them re-fetch on.
 Not Supabase Realtime, for the same RLS reason as notifications.
 `verify:live-sync` drives the real data layer against a stand-in server.
+
+**A save never reports a stale or bare "Failed to fetch"** (office,
+2026-11-28: CRS 26's Save Remittance said "Failed to fetch" while the
+autosave had stored the remittance at 20:09 IST).
+- **A stale error.** When a write landed but its answer was lost, the retry
+  met a 409, rebased, and found nothing left to send. It returned without
+  clearing the old error, so the next Save press (nothing to send) reported
+  it. Rebasing to nothing now clears `lastError`.
+- **The hidden-tab flush.** It used `keepalive`, which Chrome caps at 64 KB.
+  Any flush carrying the day sheets (~2.7 MB, every shop in one row) failed
+  before sending, every time. Over `KEEPALIVE_MAX` it now goes as an
+  ordinary request.
+- **A dropped connection** (fetch's TypeError, no answer at all) is tried
+  twice more, 1 s and 3 s later. An answer the server gave is never retried,
+  and a write that landed is found by the 409 rebase, never stored twice.
+  Still unreachable → `NO_CONNECTION` in words; the figures stay on the
+  screen for the autosave.
+- `verify:live-sync` holds all four cases.
+
+**A save sends only the records that changed** (office, 2026-11-29: "saving
+takes too long", every module, every user; `src/lib/statePatch.ts`).
+- **The cause**: every save posted whole stores. `entryStore` holds every
+  shop's day sheets in one row (2.7 MB), so a Daily save, a receipt, a
+  Gunny or Card Details save sent about 2.9 MB from the office or a phone,
+  close to Vercel's 4.5 MB request limit. The server then read the 2.7 MB
+  back once more after writing (`reconcileShops`).
+- **Now** a record store over `PATCH_MIN_CHARS` goes as a PATCH (`set`:
+  the records whose JSON differs from what this browser last saw from the
+  server; `del`: the keys it removed). `/api/state` lays it over the row
+  at the version the browser read; any other version is a 409, rebased as
+  before. From there `stores` holds the full store, and every guard, the
+  write, the activity log and the started-record work exactly as before.
+  Arrays (the Receipt Register, masters) and small stores still go whole.
+- `reconcileShops` is handed the day sheets just written; a retry reads
+  them fresh.
+- **Measured** with the real route on full live copies, each change sent
+  whole and as a patch: the same answer and the same data in the database.
+  Cases: admin new day / correction; shop user deposit added (200), another
+  shop's day (403), own saved day deleted (403); a stale patch (409); bad
+  input (400). Upload 2.89 MB → 3.4 KB, server time 130–170 → 85–100 ms.
+- `verify:live-sync`: one day keyed in a 111,000-character store sends
+  128 characters; an edit and a removal travel as set + del; a patch that
+  meets another shop's save is rebased and both days land; arrays go whole.
+- **Still whole**: the server writes the full row to Supabase, and
+  `crs_state_audit` keeps a full copy per version (1,386 of `entryStore`
+  by 2026-11-29). Writing patches in the database, or a row per shop, would
+  be the next step.
 
 ## The save-success tick
 
@@ -3800,6 +3926,7 @@ npm run verify:oap-statement    Reports OAP / APS / ANP: shops with an entry onl
 npm run verify:carry-forward    previous month Closing → this month Opening on Monthly Entry, for administrators too; chain, then last month published
 npm run verify:commodity-scope  Commodity Master scope: All Shops / one shop, Order position, server read filter, admin-only master, keying guard, a shop's own commodity on its statements / PV / Receipt
 npm run verify:page2-fill       CRS Page 2 and B6 fill their A4 landscape page: one page, larger type, nothing clipped (worst case), CRS 29 too, builders untouched
+npm run verify:receipt-edit     Receipt Register Edit (admin): shop, date, type, Receipt No., every line; in place with history; stock / months / COLL / statements follow; shop staff refused
 npm run verify:receipt-date     Receipt Register Edit Date (admin): in place, both dates republished, chain / months / DSS / statements follow, activity row, shop staff refused
 npm run verify:bag-carry        bags carry: last month's Closing bags = this month's Opening, typed Opening wins, first month unchanged, statements via ctx.bagOpening
 npm run verify:bag-counts       Page 2 / Free Com / Cost Com / B6 print Monthly Sales' bag counts: saved counts, 52→53→54→52, OB + RC = TOT, TOT − SAL = CB

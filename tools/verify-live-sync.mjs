@@ -42,8 +42,10 @@ const check = (label, ok, detail = '') => {
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clone = (v) => JSON.parse(JSON.stringify(v));
+const J = JSON.stringify;
 
 const { rebaseStore } = await import(pathToFileURL(join(root, 'src/lib/storeMerge.ts')).href);
+const { applyStorePatch } = await import(pathToFileURL(join(root, 'src/lib/statePatch.ts')).href);
 
 console.log('\nWhat survives a conflict (storeMerge.ts)');
 {
@@ -115,8 +117,14 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (u.pathname === '/api/state' && init.method === 'POST') {
     const body = JSON.parse(init.body);
+    server.lastBody = JSON.parse(init.body); // what was SENT, before the stand-in rebuilds the store
     const saved = {};
     const conflicts = [];
+    // As /api/state: a patch is laid over the row at the version the browser
+    // read (lib/statePatch.ts); another version is a conflict.
+    const stalePatch = Object.keys(body.patches ?? {}).filter((k) => (server.rows[k]?.version ?? 0) !== Number(body.versions[k] ?? 0));
+    if (stalePatch.length) return json(409, { error: 'conflict', conflicts: stalePatch, versions: {} });
+    for (const [k, p] of Object.entries(body.patches ?? {})) body.stores[k] = applyStorePatch(server.rows[k].data, p);
     for (const [k, value] of Object.entries(body.stores)) {
       const row = server.rows[k];
       const expected = Number(body.versions[k] ?? 0);
@@ -202,6 +210,91 @@ console.log('\nThe data layer');
   await crsData.poll();
   check('...and are while one does', server.calls.some((c) => c.includes('topics=payments')) && crsData.getRevision('payments') === 'p1');
   unwatch();
+}
+
+console.log('\nA dropped connection, a large flush, a stale error (office, 2026-11-28, CRS 26 "Failed to fetch")');
+{
+  const realFetch = globalThis.fetch;
+  const posts = [];
+  // Wrap the stand-in: drop the next N POSTs (a TypeError, as Chrome throws),
+  // or let a POST land and then lose its answer.
+  let dropNext = 0, loseAnswer = false;
+  globalThis.fetch = async (url, init = {}) => {
+    if (init.method === 'POST') {
+      posts.push({ keepalive: !!init.keepalive, size: init.body.length });
+      if (init.keepalive && init.body.length > 65536) throw new TypeError('Failed to fetch'); // Chrome's 64 KB rule
+      if (dropNext > 0) { dropNext--; throw new TypeError('Failed to fetch'); }
+      if (loseAnswer) { loseAnswer = false; await realFetch(url, init); throw new TypeError('Failed to fetch'); }
+    }
+    return realFetch(url, init);
+  };
+
+  // 1. A connection that drops once is tried again and the save lands.
+  crsData.update('entryStore', (d) => { d['1_2026-11-27'] = { a: { BRA: { sales: 27 } } }; });
+  dropNext = 1; posts.length = 0;
+  check('a save whose connection drops once is sent again and lands', (await crsData.save()) === true && '1_2026-11-27' in server.rows.entryStore.data, JSON.stringify(posts));
+  check('...after two POSTs, with no error left', posts.length === 2 && !crsData.lastError, crsData.lastError);
+
+  // 2. Three drops in a row: a plain message, not "Failed to fetch", and the figures stay.
+  crsData.update('entryStore', (d) => { d['1_2026-11-28'] = { a: { BRA: { sales: 28 } } }; });
+  dropNext = 3;
+  check('a save that never reaches the server fails…', (await crsData.save()) === false);
+  check('…saying so in words, not "Failed to fetch"', /Could not reach the server/.test(crsData.lastError) && !/Failed to fetch/.test(crsData.lastError), crsData.lastError);
+  check('…and the figures are still on this screen to send', '1_2026-11-28' in crsData.get('entryStore') && !('1_2026-11-28' in server.rows.entryStore.data));
+  check('the next save carries them and clears the message', (await crsData.save()) === true && '1_2026-11-28' in server.rows.entryStore.data && !crsData.lastError);
+
+  // 3. A large flush when the tab is hidden goes as an ordinary request.
+  crsData.update('entryStore', (d) => { d['1_2026-11-29'] = { a: { BRA: { sales: 29, note: 'x'.repeat(80000) } } }; });
+  posts.length = 0;
+  check('a flush over 64 KB is sent without keepalive, and lands', (await crsData.save({ keepalive: true })) === true && posts[0]?.keepalive === false && posts[0].size > 65536, JSON.stringify(posts));
+  crsData.update('receiptStore', (d) => { d.push({ id: 3 }); });
+  posts.length = 0;
+  await crsData.save({ keepalive: true });
+  check('…a small one keeps keepalive', posts[0]?.keepalive === true, JSON.stringify(posts));
+
+  // 4. The write lands but its answer is lost; the retry meets a 409, finds it
+  //    stored, and must not leave the old error behind for the Save button.
+  crsData.update('entryStore', (d) => { d['1_2026-11-30'] = { a: { BRA: { sales: 30 } } }; });
+  loseAnswer = true; dropNext = 2;
+  const first = await crsData.save();
+  check('a write that landed but lost its answer…', first === false && '1_2026-11-30' in server.rows.entryStore.data, crsData.lastError);
+  check('…is found stored by the next save (a 409, then nothing to send)', (await crsData.saveConfirmed()) === true, crsData.lastError);
+  check('…and the Save button is told it is saved: no stale "Failed to fetch"', !crsData.lastError, crsData.lastError);
+  globalThis.fetch = realFetch;
+}
+
+console.log('\nOnly the records that changed (lib/statePatch.ts; office, 2026-11-29 "saving takes too long")');
+{
+  // A day-sheet store the size of every shop's month (≈ 300 sheets, well over the patch threshold).
+  const big = {};
+  for (let s = 1; s <= 30; s++) for (let d = 1; d <= 10; d++) big[`${s}_2026-10-${String(d).padStart(2, '0')}`] = { a: { BRA: { open: 100 * s, sales: d, note: 'x'.repeat(40) } } };
+  server.otherSaves('entryStore', (d) => ({ ...d, ...big }));
+  await crsData.poll();
+  const fullSize = JSON.stringify(crsData.get('entryStore')).length;
+
+  // One shop keys one day: only that record travels.
+  crsData.update('entryStore', (d) => { d['7_2026-10-11'] = { a: { BRA: { sales: 11 } } }; });
+  const ok1 = await crsData.save();
+  check('a day keyed is saved', ok1 === true && J(server.rows.entryStore.data['7_2026-10-11']) === J({ a: { BRA: { sales: 11 } } }));
+  const sent = JSON.stringify(server.lastBody).length;
+  check(`…sending only that record: ${sent} characters for a ${fullSize}-character store`, server.lastBody.patches?.entryStore && !('entryStore' in server.lastBody.stores) && sent < 1000, J(server.lastBody).slice(0, 200));
+  check('…and the database holds the whole store, every other shop\'s day untouched', Object.keys(big).every((k) => J(server.rows.entryStore.data[k]) === J(big[k])) && J(server.rows.entryStore.data) === J(crsData.get('entryStore')));
+
+  // A change to an existing record and a removal travel the same way.
+  crsData.update('entryStore', (d) => { d['3_2026-10-05'].a.BRA.sales = 99; delete d['4_2026-10-06']; });
+  check('an edited record and a removed one travel as set + del, and land', (await crsData.save()) === true && J(server.lastBody.patches.entryStore.del) === J(['4_2026-10-06']) && Object.keys(server.lastBody.patches.entryStore.set).join() === '3_2026-10-05' && server.rows.entryStore.data['3_2026-10-05'].a.BRA.sales === 99 && !('4_2026-10-06' in server.rows.entryStore.data));
+
+  // Someone else saves another shop's day in between: the patch is refused at
+  // the old version, rebased, and sent again — nobody's day is lost.
+  crsData.update('entryStore', (d) => { d['8_2026-10-12'] = { a: { BRA: { sales: 12 } } }; });
+  server.otherSaves('entryStore', (d) => ({ ...d, '9_2026-10-12': { a: { BRA: { sales: 9 } } } }));
+  server.calls.length = 0;
+  check('a patch that meets another shop\'s save is rebased and lands', (await crsData.save()) === true, server.calls.join(' → '));
+  check('…both days are in the database, and on this screen', '8_2026-10-12' in server.rows.entryStore.data && '9_2026-10-12' in server.rows.entryStore.data && '9_2026-10-12' in crsData.get('entryStore'));
+
+  // Arrays and small stores still go whole.
+  crsData.update('receiptStore', (d) => { d.push({ id: 99 }); });
+  check('the Receipt Register (an array) still goes whole', (await crsData.save()) === true && Array.isArray(server.lastBody.stores.receiptStore) && !server.lastBody.patches);
 }
 
 console.log(`\n${failures ? `${failures} FAILED` : 'LIVE SYNC OK'}`);
