@@ -63,6 +63,7 @@ export function bagRowFor(
   manual: ManualMonth | undefined,
   kgs: { open: number; receipt: number; sales: number },
   carried: number | null,
+  forCarry = false,
 ): BagRow & { openDefault: number; openTyped: boolean } {
   const derived = src === 'daily';
   const typed = derived ? manual?.dailyBags?.[sec]?.[id] : undefined;
@@ -74,10 +75,15 @@ export function bagRowFor(
     if (typeof t === 'number' && Number.isFinite(t)) return t;
     const auto = bagsOf(kgs[f], id);
     const stored = Number(rec?.[`g_${f}` as keyof MonthlyRec]) || 0;
-    // A stored count that differs from kgs ÷ pack is the office's own figure;
-    // on a 'receipt' row the Receipt's count describes the figure the
-    // register just replaced, so it is re-derived.
-    const stale = src === 'receipt' && f === 'receipt';
+    // A stored count that differs from kgs ÷ pack is the office's own figure.
+    // On a 'receipt' row (Receipt kgs from the register) a typed Receipt
+    // count is shown when the register's kgs are the kgs typed on the row —
+    // the same delivery; withRegisterReceipt keeps it for the statements the
+    // same way (office, 2026-11-28, CRS 26 November BRA 100 bags for 4985 kg).
+    // The CARRY into next month's Opening keeps re-deriving it, so no
+    // Opening moves (office: "dont change opening").
+    const kgsMoved = Math.abs((Number(saved?.receipt) || 0) - kgs.receipt) >= 0.0005;
+    const stale = src === 'receipt' && f === 'receipt' && (forCarry || kgsMoved);
     return !derived && !stale && stored > 0 && stored !== auto ? stored : auto;
   };
   let open: number;
@@ -131,6 +137,8 @@ export function monthBags(
   year: number,
   lists: { a: Commodity[]; b: Commodity[] },
   carried: CarriedBags | null,
+  /** Working out the carry into the next month (see bagRowFor). */
+  forCarry = false,
 ): { a: Record<string, BagRow & { openDefault: number; openTyped: boolean }>; b: Record<string, BagRow & { openDefault: number; openTyped: boolean }> } {
   const key = `${crsId}_${month}_${year}`;
   const manual = (stores.meManualStore as Record<string, ManualMonth | undefined>)[key];
@@ -144,7 +152,7 @@ export function monthBags(
     for (const c of lists[sec]) {
       const rec = merged[sec][c.id] as Partial<MonthlyRec> | undefined;
       const kgs = { open: Number(rec?.open) || 0, receipt: Number(rec?.receipt) || 0, sales: Number(rec?.sales) || 0 };
-      out[sec][c.id] = bagRowFor(sec, c.id, rec, source[sec][c.id], manual, kgs, carried ? carried[sec][c.id] ?? 0 : null);
+      out[sec][c.id] = bagRowFor(sec, c.id, rec, source[sec][c.id], manual, kgs, carried ? carried[sec][c.id] ?? 0 : null, forCarry);
     }
   }
   return out;
@@ -168,7 +176,7 @@ export function carriedBagsFor(
   if (!months.length || months[0] >= target) return null;
   let carried: CarriedBags | null = null;
   for (let t = months[0]; t < target; t++) {
-    const bags = monthBags(stores, crsId, (t % 12) + 1, Math.floor(t / 12), lists, carried);
+    const bags = monthBags(stores, crsId, (t % 12) + 1, Math.floor(t / 12), lists, carried, true);
     const next: CarriedBags = { a: {}, b: {} };
     for (const sec of ['a', 'b'] as const) for (const [id, r] of Object.entries(bags[sec])) next[sec][id] = r.close;
     carried = next;

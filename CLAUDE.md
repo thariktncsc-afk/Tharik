@@ -1422,10 +1422,17 @@ Office, 2026-11-28 (`withRegisterReceipt`, monthlyRollup.ts).
 - **Now** a typed Receipt count is kept when the register's kgs equal the
   kgs on the row (the same delivery). Total and Closing bags follow it.
   Bags are re-derived only when the register moved the kgs.
-- **Openings unchanged** (office: "dont change opening"). The bag carry
-  (`bagRowFor`, bagChain.ts) still re-derives a register row's Receipt
-  bags, so next month's Opening stays as it was. CRS 26 October now closes
-  BRA at 22 bags while November opens at 21: the office's to settle.
+- **Monthly Sales shows it too** (`bagRowFor`, bagChain.ts): the grid
+  keeps the typed Receipt count by the same rule, so screen = statement.
+- **Openings unchanged** (office: "dont change opening"). Only the CARRY
+  into next month (`carriedBagsFor` → `monthBags(…, forCarry)`) still
+  re-derives a register row's Receipt bags, so no Opening moved. CRS 26
+  October now closes BRA at 22 bags while November opens at 21: the
+  office's to settle.
+- **Audit, 2026-11-29** (live, read only, September–November, 29 shops,
+  CRS 29's own Page 2 aside): 6,160 figures, each Monthly Sales figure (kgs
+  and bags, from Daily or Monthly Entry, and every typed bag count) against
+  the cell CRS Page 2 prints. 0 mismatches.
 - Live, read only, October and November, every section of every shop:
   only CRS 26's Page 2, B6, Free Com and Cost Com changed, in Receipt /
   Total / Closing bag cells. November: BRA 21 + 100 = 121 − 64 = 57, PHH BRA
