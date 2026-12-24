@@ -36,6 +36,7 @@
  */
 import type { DayEntry } from '@/lib/engine/commodities';
 import { receiptQtyForDay, type ReceiptRow } from '@/lib/engine/receiptRollup';
+import { rebuildChain } from '@/lib/engine/rechain';
 import { buildChainIndex, openingFor } from '@/lib/engine/stockChain';
 
 type Loose = Record<string, unknown>;
@@ -96,6 +97,41 @@ export function withReceiptOnlyDays(
     out[key] = page;
   }
   return out;
+}
+
+/**
+ * The day sheets the DSS prints from: every sheet AS THE CHAIN WORKS IT OUT,
+ * then a page for each receipt-only date (withReceiptOnlyDays).
+ *
+ * The DSS reads a day's Opening and Receipt straight off the sheet, and a
+ * stored sheet is a copy that can lag: on 23-12-2026 CRS 25's receipt was
+ * saved three minutes after its day sheet, the register and the month took it,
+ * and the day-sheet row did not land — so Daily Entry showed Receipt 340 and
+ * Closing 397 for Palm Oil (it reads the register) while the DSS would have
+ * printed Receipt blank and Closing 57. Daily Entry, the Dashboard and the
+ * next day's Opening never read the stored copy; now the DSS does not either.
+ *
+ * It is the same rebuild every save runs (rechain.ts): Opening carried (a
+ * fixed Opening kept), Receipt the register's where it speaks, that date's
+ * inspection, Total and Closing — Sales and everything keyed untouched, a
+ * Monthly Entry projection left as it is. A sheet already in step comes back
+ * as it was, so a page changes only where its stored copy was wrong. Worked
+ * out when the DSS opens; nothing is written.
+ */
+export function dssEntryStore(
+  entryStore: Record<string, unknown> | undefined,
+  inspectionStore: Record<string, unknown> | undefined,
+  receiptStore: ReceiptRow[] | undefined,
+  crsId: number,
+  month: number,
+  year: number,
+): Record<string, unknown> {
+  const trued = rebuildChain(
+    { entryStore: isObj(entryStore) ? entryStore : {}, inspectionStore: inspectionStore ?? {}, receiptStore: receiptStore ?? [] },
+    crsId,
+    `${year}-${pad2(month)}-01`,
+  ).entryStore;
+  return withReceiptOnlyDays(trued, inspectionStore, receiptStore, crsId, month, year);
 }
 
 /** How many DSS pages this shop-month has — the days the DSS fee is charged for. */

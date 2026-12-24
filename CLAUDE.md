@@ -208,6 +208,16 @@ DSS fee (`daysWithEntries` in `/api/payments`) counts the same set, so a shop
 pays for exactly the pages it gets. The legacy DSS builder is unchanged — it
 is handed the augmented entryStore. `npm run verify:dss-days`.
 
+**Every page is the day as the chain works it out** (2026-12-24,
+`dssEntryStore`). The DSS reads Opening and Receipt off the sheet, and a
+stored sheet is a copy that can lag the register (see "A save that lands in
+part never drops the rest"). So the sheets are first run through the rebuild
+every save uses (`rebuildChain`, in memory, never stored): Opening carried, a
+fixed Opening kept, Receipt the register's, that date's inspection, Total,
+Closing. Sales and everything keyed are untouched, and a Monthly Entry
+projection is handed over as it is. A sheet already in step comes back
+unchanged, so the DSS now always equals Daily Entry's screen.
+
 ### The DSS viewer on a phone
 
 `17-dss-export.js`, the viewer's own CSS: an `@media screen and (max-width:560px)`
@@ -2922,6 +2932,61 @@ takes too long", every module, every user; `src/lib/statePatch.ts`).
   `crs_state_audit` keeps a full copy per version (1,386 of `entryStore`
   by 2026-11-29). Writing patches in the database, or a row per shop, would
   be the next step.
+
+**A save that lands in part never drops the rest** (sweep of live data,
+2026-12-24; `verify:live-sync`, `verify:chain-rebuild`, `verify:dss-days`).
+- **The fault**: CRS 25 saved its 23-12-2026 day sheet at 16:22, then an
+  Advance receipt for that date at 16:25. Each store is its own row: the
+  receipt, the counter and the month landed (16:25:11), the day-sheet row
+  did not, and nothing wrote it afterwards.
+  - The sheet went on storing Receipt 0 / Closing 57 for Palm Oil beside a
+    register saying 340. Daily Entry, the month and the next day's Opening
+    were right (they read the register); the DSS page would have printed
+    Receipt blank and Closing 57.
+  - The request took ~19 s on the server (its log row is that late). The
+    same save replayed on the real handler writes all four stores, so the
+    logic was right: the largest row's write failed.
+- **Four causes, four fixes**:
+  - **The browser threw the unsaved sheet away.** After a 409 the data
+    layer reads the conflicting stores back; when THAT read failed it
+    reloaded everything, replacing the unsaved records with the server's
+    copy. It now keeps them, says `NO_CONNECTION`, and the next autosave
+    sends them (`send`, dataStore.ts).
+  - **The server called a failed write a conflict**, silently. An ERROR
+    (not a version mismatch) is now logged (`[api/state] write failed…`)
+    and tried again, after 0.4 s and 1.5 s (`WRITE_RETRY_MS`). The version
+    check makes that safe. The route has `maxDuration = 60`.
+  - **Nothing healed a sheet that lagged.** A rebuild walked forward from
+    the date being saved. It now starts at the earliest sheet whose stored
+    Receipt is not the register's (`lagStart`, rechain.ts), so the shop's
+    next save of any later day puts it right and republishes its month.
+    Only "the register speaks and the sheet disagrees" counts: a Receipt
+    keyed where the register has none stands.
+  - **The Receipt page said "not saved" for a receipt that was.** Its form
+    stayed open, and a second press keys the same delivery again under a new
+    number. A "no" from the save now leaves the form open only for a
+    REFUSAL. A receipt that is stored (its day sheet still to follow), or
+    still on the screen waiting for the connection, closes the form and
+    says which, with "do not key it again".
+- **The DSS no longer reads a stored copy**: see "Which dates get a DSS
+  page" (`dssEntryStore`).
+- **Live, read only, 2026-12-24**:
+  - 1,146 DSS pages, old reading against new: 1 changed, CRS 25's 23-12,
+    preview and .xlsx, to the register's figures.
+  - A rebuild from a later date for every shop rewrites only that sheet's
+    8 rows.
+  - Real handler on a stand-in database: one failed write → retried, 200,
+    nothing partial; failing every time → 409 as before, the cause logged;
+    a real conflict → 409 at once.
+- **Not written**: CRS 25's stored sheet. Its next Daily Entry save heals
+  it, or `node tools/repair-stock-chain.mjs --crs=25 --write`.
+- **Still open**: `entryStore` is 3.5 MB and written whole on every save,
+  with a full copy in `crs_state_audit` (≈ 3 GB of JSON by 2026-12-24).
+  That write is the one that fails. A row per shop, or patches applied in
+  the database, needs a migration.
+- `verify:stock-chain` had failed since 2026-10-07: one case still expected
+  "nothing to carry" for a commodity the earlier sheet lacks. It now states
+  that date's rule (0, plus what was received since).
 
 ## The save-success tick
 

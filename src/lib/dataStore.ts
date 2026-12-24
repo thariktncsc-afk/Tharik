@@ -404,7 +404,16 @@ class CrsDataStore {
           if (conflicts.length) {
             const fresh = await this.fetchStores(conflicts);
             if (!fresh) {
-              await this.load();
+              // The conflicting stores could not be read back just now (the
+              // connection, or the database, is having a bad moment). What
+              // this screen holds is still unsaved, so it is KEPT: the next
+              // autosave beat meets the conflict again and rebases then.
+              // This used to reload everything, which replaced the unsaved
+              // records with the server's copy — and since the stores that
+              // did land stay landed, a receipt was saved while the day sheet
+              // it changed was silently dropped (CRS 25, 23-12-2026).
+              this.lastError = NO_CONNECTION;
+              this.emit();
               return false;
             }
             for (const [key, value] of Object.entries(fresh.stores)) this.absorb(key as StoreKey, value, Number(fresh.versions[key]) || 0);

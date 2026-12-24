@@ -84,6 +84,35 @@ console.log('\nThe next saved day carries the receipt-only day\'s Closing');
   check('15 Sep page CB 1,500 = 17 Sep OB 1,500', aug['8_2026-09-15'].a.BRA.close === 1500 && rebuilt['8_2026-09-17'].a.BRA.open === 1500, show(rebuilt['8_2026-09-17'].a.BRA));
 }
 
+console.log('\nA stored sheet that lags the register — the DSS prints what the chain says');
+{
+  // CRS 25, 23-12-2026: the sheet was saved, then a 340 receipt for that date
+  // whose day-sheet write was lost. The sheet stores Receipt 0, Closing 57.
+  const stale = {
+    '8_2026-09-14': { a: { BRA: row(107, 0, 25) }, b: {}, remitAmount: 500 },
+    '8_2026-09-15': { a: { BRA: row(82, 0, 25) }, b: {}, remitAmount: 625, remits: [{ id: 'x', amount: 625 }] },
+    '8_2026-09-17': { a: { BRA: row(57, 0, 20) }, b: {} },
+  };
+  const receipts = [rcp(1, '2026-09-15', 340)];
+  const dss = D.dssEntryStore(stale, {}, receipts, 8, 9, 2026);
+  const d15 = dss['8_2026-09-15'];
+  check('15 Sep prints Receipt 340, Total 422, Closing 397 — Opening 82 and Sales 25 as keyed',
+    d15.a.BRA.open === 82 && d15.a.BRA.receipt === 340 && d15.a.BRA.total === 422 && d15.a.BRA.sales === 25 && d15.a.BRA.close === 397, show(d15.a.BRA));
+  check('...its remittance and everything else on the sheet untouched', d15.remitAmount === 625 && show(d15.remits) === show(stale['8_2026-09-15'].remits));
+  check('17 Sep opens at that 397', dss['8_2026-09-17'].a.BRA.open === 397 && dss['8_2026-09-17'].a.BRA.close === 377, show(dss['8_2026-09-17'].a.BRA));
+  check('still one page per date: 14, 15 and 17 Sep', show(pages(dss)) === show(['8_2026-09-14', '8_2026-09-15', '8_2026-09-17']));
+  check('the stores passed in are not written', stale['8_2026-09-15'].a.BRA.receipt === 0 && stale['8_2026-09-17'].a.BRA.open === 57);
+  check('the old reading printed the stored copy (Receipt 0, Closing 57) — the fault', D.withReceiptOnlyDays(stale, {}, receipts, 8, 9, 2026)['8_2026-09-15'].a.BRA.close === 57);
+
+  // A shop-month already in step is handed over exactly as stored, plus its receipt-only pages.
+  const good = { ...base, '8_2026-09-17': { a: { BRA: row(1500, 0, 100) }, b: {} } };
+  const r = [rcp(1, '2026-09-15', 500)];
+  check('sheets already in step come back as they were', show(D.dssEntryStore(good, {}, r, 8, 9, 2026)) === show(D.withReceiptOnlyDays(good, {}, r, 8, 9, 2026)));
+  const proj = { '8_2026-09-30': { a: { BRA: row(1000, 500, 0) }, b: {}, __projection: { source: 'monthly' } } };
+  check('a Monthly Entry projection is handed over untouched', show(D.dssEntryStore(proj, {}, [rcp(1, '2026-09-15', 999)], 8, 9, 2026)) === show(proj));
+  check('the fee counts the same days either way', D.dssDayCount(stale, {}, receipts, 8, 9, 2026) === pages(dss).length);
+}
+
 console.log('\nLeft out on purpose');
 {
   const proj = { ...base, '8_2026-09-30': { a: { BRA: row(1000, 500, 0) }, b: {}, __projection: { source: 'monthly' } } };

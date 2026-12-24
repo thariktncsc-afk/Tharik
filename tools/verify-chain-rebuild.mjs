@@ -235,5 +235,55 @@ console.log('\nWhat is never rewritten');
   check('days before the changed date are not visited', before.dates.length === 0);
 }
 
+console.log('\nA sheet that lags the Receipt Register is put right by the next save');
+{
+  // CRS 25, 23-12-2026 (Palm Oil's figures): the day sheet was saved, then a
+  // receipt for that date. The receipt and the month landed; the day-sheet
+  // row did not. So the sheet stores Receipt 0 beside a register saying 340,
+  // and the day keyed next carried its stale Closing of 57.
+  const stores = () => ({
+    entryStore: {
+      '25_2026-12-21': sheet(row(107, 25)),
+      '25_2026-12-23': sheet(row(82, 25)),
+      '25_2026-12-24': sheet(row(57, 20)),
+    },
+    inspectionStore: {},
+    receiptStore: [{ id: 288, crsId: 25, date: '2026-12-23', type: 'advance', items: { BRA: { qty: 340 } } }],
+  });
+  const s = stores();
+  const r = rebuildChain(s, 25, '2026-12-24'); // the shop saves the 24th
+  const d23 = bra(r.entryStore, '25_2026-12-23');
+  check('the 23rd takes the register’s 340: Total 422, Closing 397, Sales 25 kept',
+    d23.receipt === 340 && d23.total === 422 && d23.close === 397 && d23.sales === 25 && d23.open === 82, JSON.stringify(d23));
+  check('...and the 24th opens at that 397', bra(r.entryStore, '25_2026-12-24').open === 397);
+  check('...both named as rewritten, earliest first', same(r.dates, ['2026-12-23', '2026-12-24']));
+  check('the 21st, in step with the register, is left exactly as it was', same(r.entryStore['25_2026-12-21'], s.entryStore['25_2026-12-21']));
+  check('every rebuilt row adds up', Object.values(r.entryStore).every((x) => adds(x.a.BRA)));
+  const guard = inspectStockWrite({ entryStore: s.entryStore, receiptStore: s.receiptStore, inspectionStore: {} }, { entryStore: r.entryStore }, false);
+  check('the stock guard lets the shop’s own save carry it', guard.length === 0, JSON.stringify(guard.slice(0, 2)));
+
+  const later = rebuildChain(stores(), 25, '2026-12-30'); // any later write, with no sheet on its own date
+  check('a write dated after every sheet still reaches back to the lagging 23rd', same(later.dates, ['2026-12-23', '2026-12-24']));
+
+  const again = rebuildChain({ ...s, entryStore: r.entryStore }, 25, '2026-12-30');
+  check('once in step, the next save visits nothing before its own date', again.dates.length === 0);
+
+  const keyed = stores();
+  keyed.receiptStore = []; // the register has no receipt for the 23rd
+  keyed.entryStore['25_2026-12-23'] = sheet(row(82, 25, { receipt: 10 })); // a Receipt keyed by hand
+  keyed.entryStore['25_2026-12-24'] = sheet(row(67, 20));
+  check('a Receipt keyed where the register has none is not a lag', rebuildChain(keyed, 25, '2026-12-30').dates.length === 0);
+
+  const proj = stores();
+  proj.entryStore['25_2026-12-23'] = { ...proj.entryStore['25_2026-12-23'], __projection: { source: 'monthly', at: 'x' } };
+  delete proj.entryStore['25_2026-12-24'];
+  check('a Monthly Entry projection is never taken for a lagging sheet', rebuildChain(proj, 25, '2026-12-30').dates.length === 0);
+
+  const other = stores();
+  other.receiptStore[0].crsId = 24; // another shop's receipt on that date
+  other.entryStore['25_2026-12-24'] = sheet(row(57, 20));
+  check('another shop’s receipt makes nothing lag here', rebuildChain(other, 25, '2026-12-30').dates.length === 0);
+}
+
 console.log(`\n${failures ? `${failures} FAILED` : 'CHAIN REBUILD OK'}`);
 process.exitCode = failures ? 1 : 0;

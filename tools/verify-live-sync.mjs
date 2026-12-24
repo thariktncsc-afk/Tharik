@@ -297,5 +297,49 @@ console.log('\nOnly the records that changed (lib/statePatch.ts; office, 2026-11
   check('the Receipt Register (an array) still goes whole', (await crsData.save()) === true && Array.isArray(server.lastBody.stores.receiptStore) && !server.lastBody.patches);
 }
 
+console.log('\nA partial save whose read-back fails keeps what is unsaved (CRS 25, 23-12-2026)');
+{
+  // A receipt saved after its day sheet changes the register AND that sheet in
+  // one save. Each store is its own row: the database takes the receipt and
+  // fails the day-sheet row, and then the read-back of that row fails too.
+  const realFetch = globalThis.fetch;
+  let failEntryWrite = 1;
+  let failReads = 1;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(url, 'http://local');
+    if (u.pathname === '/api/state' && init.method === 'POST' && failEntryWrite > 0) {
+      const body = JSON.parse(init.body);
+      if (body.patches?.entryStore || body.stores?.entryStore) {
+        failEntryWrite--;
+        const rest = { ...body, stores: { ...body.stores }, patches: { ...(body.patches ?? {}) } };
+        delete rest.stores.entryStore;
+        delete rest.patches.entryStore;
+        const b = await (await realFetch(url, { ...init, body: JSON.stringify(rest) })).json();
+        return json(409, { error: 'conflict', conflicts: ['entryStore', ...(b.conflicts ?? [])], versions: b.versions ?? {} });
+      }
+    }
+    if (u.pathname === '/api/state' && (init.method ?? 'GET') === 'GET' && u.searchParams.get('keys') && failReads > 0) {
+      failReads--;
+      return json(500, { error: 'Could not read state.' });
+    }
+    return realFetch(url, init);
+  };
+
+  const dayKey = '7_2026-10-11';
+  crsData.update('receiptStore', (d) => { d.push({ id: 288 }); });
+  crsData.update('entryStore', (d) => { d[dayKey] = { a: { BRA: { sales: 11, receipt: 340 } } }; });
+  server.calls.length = 0;
+  const first = await crsData.save();
+  check('the save answers that it is not finished', first === false);
+  check('…the receipt landed', server.rows.receiptStore.data.some((r) => r.id === 288));
+  check('…the day sheet did not, and is STILL on this screen to be sent (it used to be reloaded away)',
+    server.rows.entryStore.data[dayKey].a.BRA.receipt !== 340 && crsData.get('entryStore')[dayKey]?.a.BRA.receipt === 340, J(crsData.get('entryStore')[dayKey]));
+  check('…with a plain message, and no reload of everything', /Could not reach the server/.test(crsData.lastError) && !server.calls.includes('GET /api/state'), `${crsData.lastError} · ${server.calls.join(' → ')}`);
+  check('the next save carries the day sheet and clears the message',
+    (await crsData.saveConfirmed()) === true && server.rows.entryStore.data[dayKey].a.BRA.receipt === 340 && !crsData.lastError, crsData.lastError);
+  check('…and the receipt is stored once, not twice', server.rows.receiptStore.data.filter((r) => r.id === 288).length === 1);
+  globalThis.fetch = realFetch;
+}
+
 console.log(`\n${failures ? `${failures} FAILED` : 'LIVE SYNC OK'}`);
 process.exitCode = failures ? 1 : 0;
