@@ -278,6 +278,7 @@ export default function ReportsPage() {
         paper,
         // The shop's own list and order (Commodity Master) — as Daily / Monthly / Receipt show it.
         commodities: commodityListsFor(commodityMaster, crsId).a,
+        master: commodityMaster,
       });
     },
     [pvPeriod, entryStore, receiptStore, monthlyStore, meGunnyStore, inspectionStore, meManualStore, salesCloseStore, commodityMaster, users, pvOfficerStore, shops, policeBagsFor],
@@ -310,6 +311,7 @@ export default function ReportsPage() {
         paper: pvPaper,
         // The shop's own list and order (Commodity Master) — as Daily / Monthly / Receipt show it.
         commodities: commodityListsFor(commodityMaster, crsId).a,
+        master: commodityMaster,
       });
     }
     return autoPvHtml(crsId, pvNote, pvPaper);

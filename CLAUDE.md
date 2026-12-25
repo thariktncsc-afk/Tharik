@@ -3807,6 +3807,27 @@ verify:pv-gunny` §7).
   - Monthly Sales is unchanged, and 0 writes.
 
 
+### The automatic PV prints Shortage, Excess and Transfer
+
+Sweep of live data, 2026-12-25 (`pvAggregatePeriod`, `verify:pv-quarter` §12).
+- **The fault**: the Automatic PV left the inspection figures out, so its
+  Balance stated a shortage as stock still held. CRS 8 Oct–Dec BRA printed 35
+  where Monthly Sales closes at 0; CRS 5 Sugar printed 763.644 for 755.644.
+  Its Balance also disagreed with the next quarter's Opening (12 rows). The
+  Manual PV was right.
+- **Now** it follows the Manual PV's arithmetic: TOTAL = Opening + Receipt +
+  Transfer + Excess; Balance = TOTAL − Issues − Shortage, each in its own
+  column. A row with no adjustment leaves those cells blank, as before.
+- A month keyed by month after one keyed by day keeps its own sales: the
+  "are there day sheets?" test is per month.
+- **Printing**: a commodity outside the shop's list prints by its master name
+  (CRS 20's OAP FRK printed `OAP_FRK`), and not at all when it holds nothing.
+  Whole numbers never print as `713.000`. Officer and shop names are escaped.
+- **Live, read only**, Jul–Sep, Oct–Dec and the year, every shop: every
+  Balance equals Monthly Sales and carries into the next quarter, except CRS 9
+  Police BRA (closes September at 0, opens October at 1 by an administrator's
+  Opening correction).
+
 ### The automatic PV's Gunny is Gunny Stock Management's
 
 Office, 2026-10-01 (`pvQuarter.ts` `pvPeriodGunny`, `npm run

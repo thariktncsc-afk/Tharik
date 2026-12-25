@@ -25,9 +25,9 @@ export type PvCommRow = {
   free: boolean;
   _openSet?: boolean;
   /**
-   * The 3-month PV built from uploaded months (pvQuarter.ts) knows these; the
-   * automatic PV does not set them, so its sheet prints exactly as before.
-   * Transfer is net (in +, out −). Shortage prints in "Shortage during the
+   * The 3-month PV built from uploaded months (pvQuarter.ts) always sets
+   * these; the automatic PV (pvAggregatePeriod) only where the period has one,
+   * so a row without an adjustment leaves those cells blank. Transfer is net (in +, out −). Shortage prints in "Shortage during the
    * period" (red), Excess in the Physical-verification "Excess" (green); both
    * are positive magnitudes, and TOTAL already includes the Excess.
    */
@@ -57,7 +57,7 @@ export type PvAggregate = {
 };
 
 /** What a published month holds per commodity, as far as the PV needs it. */
-type MonthlyFigures = { open?: number; receipt?: number; sales?: number; amount?: number };
+type MonthlyFigures = { open?: number; receipt?: number; sales?: number; amount?: number; excess?: number; shortage?: number; transfer?: number; cs?: number };
 
 type Stores = {
   entryStore: Record<string, DayEntry>;
@@ -98,11 +98,13 @@ export function pvAggregatePeriod(
   for (const cid of crsIds) {
     for (const ym of months) {
       const daysInMo = new Date(ym.year, ym.month, 0).getDate();
+      let sheets = 0; // THIS month's day sheets — another month's say nothing about it
       for (let d = 1; d <= daysInMo; d++) {
         const dk = `${cid}_${ym.year}-${pad2(ym.month)}-${pad2(d)}`;
         const e = stores.entryStore[dk];
         if (!e) continue;
         daysSet.add(dk);
+        sheets++;
         for (const sec of ['a', 'b'] as const) {
           for (const [commId, row] of Object.entries(e[sec] ?? {})) {
             if (scope && !scope.has(commId)) continue;
@@ -155,9 +157,18 @@ export function pvAggregatePeriod(
               row._openSet = true;
             }
             row.receipt += Number(sv.receipt) || 0;
+            // The month's inspection (office, 2026-12-25). It was left out, so
+            // the Balance printed the shortage as stock still held: CRS 8
+            // Oct–Dec BRA 35 kg where Monthly Sales closes at 0. The same
+            // reading as the 3-month PV's flowOf: a stored transfer is outward,
+            // the row's is net (in +), and C.S leaves stock as a sale does.
+            row.excess = (row.excess ?? 0) + (Number(sv.excess) || 0);
+            row.shortage = (row.shortage ?? 0) + (Number(sv.shortage) || 0);
+            row.transfer = (row.transfer ?? 0) - (Number(sv.transfer) || 0);
+            row.issues += Number(sv.cs) || 0;
             // Sales/amount come from the day sheets where they exist; take the
             // month's own figures only when no sheet spoke for this commodity.
-            if (!daysSet.size) {
+            if (!sheets) {
               row.issues += Number(sv.sales) || 0;
               const amt = Number(sv.amount) || 0;
               row.amount += amt;
@@ -170,8 +181,14 @@ export function pvAggregatePeriod(
   }
 
   for (const row of Object.values(commMap)) {
-    row.total = row.open + row.receipt;
-    row.closing = Math.max(0, row.total - row.issues);
+    // TOTAL − Issues − Shortage = Balance, TOTAL with the Transfer and the
+    // Excess in it — the sheet's own arithmetic, as the 3-month PV prints it.
+    row.total = row.open + row.receipt + (row.transfer ?? 0) + (row.excess ?? 0);
+    row.closing = Math.max(0, row.total - row.issues - (row.shortage ?? 0));
+    // No adjustment in the period: the cell stays blank.
+    if (!row.transfer) delete row.transfer;
+    if (!row.shortage) delete row.shortage;
+    if (!row.excess) delete row.excess;
   }
   return { commMap, totalSales, totalReceipts, days: daysSet.size };
 }
@@ -268,6 +285,8 @@ export function buildPVTable(opts: {
    * under its own name. None: the built-in list, as before.
    */
   commodities?: { id: string; en: string; unit: string }[];
+  /** The whole Commodity Master, only to NAME a row the shop's own list lacks (CRS 20's transferred OAP FRK printed its code). */
+  master?: { id: string; en: string; unit: string }[] | null;
 }): string {
   const { commMap, periodLabel, crsId, crsName, gunny, staff, pvOfficer, pvDate, gunnyNotes, note } = opts;
   const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -283,7 +302,9 @@ export function buildPVTable(opts: {
   const signerTitle = !bcName && pkrName ? 'P.K.R' : 'BILL CLERK';
   const fmtN = (v: number | undefined | null) => {
     if (v === undefined || v === null || v === 0) return '0';
-    const n = Number(v);
+    // To the gram first: 712.9999999999999 is 713, not "713.000".
+    const n = Math.round(Number(v) * 1000) / 1000;
+    if (!n) return '0';
     return Number.isInteger(n) ? String(n) : n.toFixed(3);
   };
   const fmtB = (kgs: number, div: number) => (!kgs ? '0' : String(Math.floor(kgs / (div || 50))));
@@ -308,14 +329,17 @@ export function buildPVTable(opts: {
   const added = (opts.commodities ?? []).filter((c) => !builtIn.has(c.id) && !police.has(c.id) && !PV_NOT_COMMODITY.has(c.id) && !commMap[c.id]);
   const zero = (c: { en: string; unit: string }): PvCommRow => ({ name: c.en, unit: c.unit || 'KG', open: 0, receipt: 0, total: 0, issues: 0, closing: 0, amount: 0, free: true });
   const rowOf = (id: string): PvCommRow | undefined => commMap[id] ?? (added.some((c) => c.id === id) ? zero(added.find((c) => c.id === id)!) : undefined);
+  // …but only while it carries something: another shop's commodity left on old
+  // day sheets at 0 is not a line of this shop's PV.
+  const carries = (r?: PvCommRow) => !!r && [r.open, r.receipt, r.total, r.issues, r.closing, r.transfer, r.shortage, r.excess].some((v) => !!v);
   const mainComms = [...new Set([...listed, ...DSS_A.map((c) => c.id), ...Object.keys(commMap)])].filter(
-    (id) => rowOf(id) && !PV_NOT_COMMODITY.has(id) && !police.has(id),
+    (id) => rowOf(id) && !PV_NOT_COMMODITY.has(id) && !police.has(id) && (builtIn.has(id) || listed.includes(id) || carries(commMap[id])),
   );
   // A row named only by its code (a commodity outside the built-in list)
   // prints the master's name and unit; the caller's rows are not changed.
   const named = (id: string): PvCommRow => {
     const r = rowOf(id)!;
-    const c = (opts.commodities ?? []).find((x) => x.id === id);
+    const c = (opts.commodities ?? []).find((x) => x.id === id) ?? (opts.master ?? []).find((x) => x.id === id);
     return c && (r.name === id || !r.name) ? { ...r, name: c.en, unit: c.unit || r.unit } : r;
   };
   const policeComms = DSS_B.filter((c) => commMap[c.id]).map((c) => c.id);
@@ -419,8 +443,8 @@ export function buildPVTable(opts: {
   const hdr =
     '<thead>' +
     `<tr><td colspan="${PV_COLS}" class="t1">TAMIL NADU CIVIL SUPPLIES CORPORATION – MADURAI REGION</td></tr>` +
-    `<tr><td colspan="21" class="l t2"><b>NAME OF THE CRS :</b> ${crsId}${crsName ? ' — ' + crsName : ''}</td>` +
-    `<td colspan="17" class="l t2"><b>NAME AND DESIGNATION OF THE P.V.OFFICER :</b> ${pvOfficer || '____________'}</td></tr>` +
+    `<tr><td colspan="21" class="l t2"><b>NAME OF THE CRS :</b> ${crsId}${crsName ? ' — ' + escHtml(crsName) : ''}</td>` +
+    `<td colspan="17" class="l t2"><b>NAME AND DESIGNATION OF THE P.V.OFFICER :</b> ${pvOfficer ? escHtml(pvOfficer) : '____________'}</td></tr>` +
     `<tr><td colspan="21" class="l t2">${staffLines.join('<br>')}</td>` +
     `<td colspan="17" class="l t2"><b>DATE OF P.V. :</b> ${pvDate || '____________'}</td></tr>` +
     `<tr><td colspan="${PV_COLS}" class="t3">PHYSICAL VERIFICATION REPORT OF COMMODITIES AS ON ${periodLabel}</td></tr>` +
