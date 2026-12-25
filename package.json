@@ -73,7 +73,8 @@
     "verify:oap-statement": "node tools/verify-oap-statement.mjs",
     "verify:print-layout": "node tools/verify-print-layout.mjs",
     "verify:print-pdf": "node tools/verify-print-pdf.mjs",
-    "verify:receipt-edit": "node tools/verify-receipt-edit.mjs"
+    "verify:receipt-edit": "node tools/verify-receipt-edit.mjs",
+    "verify:reminders": "node tools/verify-reminders.mjs"
   },
   "dependencies": {
     "@fontsource/noto-sans-tamil": "^5.3.0",
@@ -87,12 +88,14 @@
     "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "web-push": "^4.0.0",
     "xlsx-js-style": "^1.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/web-push": "^3.6.4",
     "typescript": "^5.7.0",
     "xlsx": "^0.18.5"
   }

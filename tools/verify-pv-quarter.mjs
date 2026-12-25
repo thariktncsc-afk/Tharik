@@ -1036,6 +1036,44 @@ console.log('\n10. The PV\'s commodity rows and its NOTE row');
   check('a name is escaped', /NAME OF THE BILL CLERK :<\/b> A &amp; B/.test(S.buildPVTable({ commMap: {}, periodLabel: 'Q', crsId: 1, crsName: '', gunny: {}, staff: { bc: 'A & B' } })));
 }
 
+{
+  // The automatic PV with the month's inspection (office, 2026-12-25).
+  console.log("\n12. the automatic PV: Shortage, Excess and Transfer");
+  const row = (o) => ({ open: 0, receipt: 0, sales: 0, excess: 0, shortage: 0, transfer: 0, ...o });
+  const months = [{ month: 10, year: 2026 }, { month: 11, year: 2026 }];
+  const agg = (monthlyStore, entryStore = {}) => S.pvAggregatePeriod([8], months, { entryStore, receiptStore: [], monthlyStore }).commMap;
+  const cells = (h, name) => { const tr = (h.match(/<tr>.*?<\/tr>/gs) ?? []).find((x) => x.includes('>' + name + '<')); return tr ? [...tr.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1]) : null; };
+  const html = (commMap, extra = {}) => S.buildPVTable({ commMap, periodLabel: 'Q', crsId: 8, crsName: '', gunny: {}, staff: {}, ...extra });
+
+  const m = agg({
+    '8_10_2026': { a: { BRA: row({ open: 2500, receipt: 4000, sales: 6000 }), WHEAT: row({ open: 100, receipt: 50, sales: 30 }) } },
+    '8_11_2026': { a: { BRA: row({ open: 500, receipt: 6528, sales: 6993, shortage: 35 }), WHEAT: row({ open: 120, sales: 20, excess: 2, transfer: 10 }) } },
+  });
+  check('BRA 2500 + 10528 − 12993 − shortage 35 = 0 (it printed 35 as stock held)', m.BRA.total === 13028 && m.BRA.issues === 12993 && m.BRA.shortage === 35 && m.BRA.closing === 0, JSON.stringify(m.BRA));
+  check('excess 2, transferred out 10: TOTAL 142, Balance 92', m.WHEAT.transfer === -10 && m.WHEAT.excess === 2 && m.WHEAT.total === 142 && m.WHEAT.closing === 92, JSON.stringify(m.WHEAT));
+  const b = cells(html(m), 'BRA Rice'), w = cells(html(m), 'Wheat');
+  check('printed in their own columns: Shortage 12, Balance 14, Excess 17, TRANSFER', b?.[20] === '35' && b[27] === '0' && w?.[35] === '2' && w[14] === '-10' && w[27] === '92');
+  check('a row without an adjustment leaves those cells blank', b?.[14] === '' && b[35] === '' && w?.[20] === '');
+
+  const sep = S.pvAggregatePeriod([5], [7, 8, 9].map((month) => ({ month, year: 2026 })), { entryStore: {}, receiptStore: [], monthlyStore: { '5_9_2026': { a: { SUGAR: row({ open: 777.124, receipt: 944, sales: 1031.5, shortage: 9 }) } } } }).commMap.SUGAR;
+  check('a PV already made (July – September 2026) keeps its figures: CRS 5 Sugar 689.624, no shortage cell', Math.abs(sep.closing - 689.624) < 0.0005 && sep.shortage === undefined, JSON.stringify(sep));
+
+  const mixed = agg(
+    { '8_10_2026': { a: { BRA: row({ open: 100, sales: 40 }) } }, '8_11_2026': { a: { BRA: row({ open: 60, sales: 25 }) } } },
+    { '8_2026-10-05': { a: { BRA: { sales: 40, amount: 0 } }, b: {} } },
+  );
+  check("a month keyed by month after one keyed by day keeps its sales (40 + 25)", mixed.BRA.issues === 65 && mixed.BRA.closing === 35, JSON.stringify(mixed.BRA));
+
+  const r = (o) => ({ name: 'OAP_FRK', unit: 'KG', open: 0, receipt: 0, total: 0, issues: 0, closing: 0, amount: 0, free: true, ...o });
+  const master = [{ id: 'OAP_FRK', en: 'OAP FRK', unit: 'KG' }], commodities = [{ id: 'BRA', en: 'BRA Rice', unit: 'KG' }];
+  check("another shop's commodity with figures prints by its name, not its code", (() => { const h = html({ OAP_FRK: r({ open: 20, transfer: -20 }) }, { master, commodities }); return !!cells(h, 'OAP FRK') && !h.includes('OAP_FRK'); })());
+  check("…and with none it is no line of this shop's PV", !/OAP.FRK/.test(html({ OAP_FRK: r({}) }, { master, commodities })));
+  const n = html({ BRA: { ...r({ name: 'BRA Rice', open: 713, total: 713, closing: 712.9999999999999, issues: 4.5e-13 }) } });
+  check('712.9999999999999 prints 713, and 4.5e-13 prints 0', cells(n, 'BRA Rice')?.[27] === '713' && cells(n, 'BRA Rice')?.[18] === '0');
+  const e = html({}, { crsName: 'A <b>', pvOfficer: 'Q&A <x>' });
+  check("the shop's and the officer's names are escaped", e.includes('A &lt;b&gt;') && e.includes('Q&amp;A &lt;x&gt;'));
+}
+
 
 console.log(failures ? `\n${failures} FAILED\n` : '\nall passed\n');
 process.exit(failures ? 1 : 0);

@@ -165,10 +165,15 @@ console.log('\nwhat the chain must not pick up');
   check('with no earlier sheet there is nothing to carry', open(ix({}, {}, [rcp(1, '2026-09-09', 500)]), '2026-09-10').value === null);
 }
 {
-  // A sheet that predates the commodity says nothing about its balance.
+  // A sheet that predates the commodity held none of it: the commodity runs
+  // from 0 at the shop's first sheet, plus what was received since (office,
+  // 2026-10-07 — CRS 10's OAP FRK; before that this read "nothing to carry",
+  // and 2 kg received before its first row was lost).
   const older = { a: { SUGAR: { open: 5, receipt: 0, total: 5, sales: 0, close: 5 } }, b: {} };
   const i = ix({ [`${CRS}_2026-09-08`]: older }, {}, []);
-  check('a sheet with no row for this commodity is not its carry', open(i, '2026-09-10').value === null);
+  check('a commodity the earlier sheet has no row for starts at 0, not at that sheet’s figures', open(i, '2026-09-10').value === 0);
+  const j = ix({ [`${CRS}_2026-09-08`]: older }, {}, [rcp(1, '2026-09-09', 40)]);
+  check('...plus what it received since the shop’s first sheet (40)', open(j, '2026-09-10').value === 40);
 }
 {
   const i = ix({ [`${CRS}_2026-09-08`]: sheet(918, 0, 0) }, {}, [{ id: 9, crsId: CRS, date: '2026-09-09', items: { SUGAR: { qty: 40 } } }]);

@@ -410,6 +410,45 @@ export async function notifyShopPayment(input: {
   }
 }
 
+// ── The reminder agent (src/lib/reminders) ─────────────────────────────────
+
+export const REMINDER_MODULE = 'reminders';
+
+/**
+ * One shop's entry reminder, to the people the agent already resolved. Throws:
+ * the agent keeps its run open and tries again. Status 'sent', never
+ * 'pending', which the screens read as "Pending Approval".
+ */
+export async function notifyEntryReminder(input: {
+  requestId: string;
+  crsId: number;
+  title: string;
+  message: string;
+  details: Detail[];
+  link: string;
+  people: Roster[];
+}): Promise<number> {
+  const id = await insertNotification(
+    {
+      type: 'SYSTEM',
+      title: input.title,
+      message: input.message,
+      details: input.details,
+      priority: 'important',
+      status: 'sent',
+      sender: { userId: null, name: 'Reminder Agent', role: '', crsId: null },
+      module: REMINDER_MODULE,
+      requestId: input.requestId,
+      crsId: input.crsId,
+      link: input.link,
+      audience: { mode: 'reminder', push: {} },
+    },
+    input.people,
+  );
+  if (id === null) throw new Error('reminder notification was not created');
+  return id;
+}
+
 // ── Reading one person's inbox ─────────────────────────────────────────────
 
 const INBOX_COLUMNS =

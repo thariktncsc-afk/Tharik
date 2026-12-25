@@ -27,6 +27,8 @@ export const metadata: Metadata = {
     apple: [{ url: '/img/favicons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
     shortcut: ['/favicon.ico'],
   },
+  // Lets a phone add the app to its Home Screen — which an iPhone needs before it allows reminders.
+  manifest: '/manifest.webmanifest',
   other: {
     'Cache-Control': 'no-cache, no-store, must-revalidate',
     Pragma: 'no-cache',
