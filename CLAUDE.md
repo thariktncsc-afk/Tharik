@@ -631,6 +631,58 @@ pair there; no schema change.
 `npm run verify:notifications` covers who a message reaches, the read-time
 rules and the approval wording.
 
+## The entry reminder agent
+
+Office, 2026-12-25 (`src/lib/reminders/`, `/api/reminders/**`, `/reminders`
+admin only, `npm run verify:reminders`). 9:00, 14:30 and 18:00 IST: each
+shop is checked against the database, and only one with something pending is
+reminded, naming the sections. **No migration, but ONE setup step** (below).
+- **What is pending** (`checkShop`, core.ts), from how the shop works:
+  - Daily Sales: shops keyed BY DAY only (`keyingMode`). Today's sheet, plus
+    working days missed in the last 7. A holiday is never a missed day.
+  - Monthly Sales: shops keyed BY MONTH; a month not closed.
+  - Card Details / Allotment: from day 25 (live shops save them at the month's
+    end), and last month's until saved. Gunny the same, off by default.
+  - Receipt: only when the whole month has none by day 15. Nothing in the
+    database can say a delivery is missing on a given day.
+  - Days, sections, times, words, holidays and shops are the administrator's.
+- **Holidays**: the holiday words when something is pending; when nothing is,
+  one "completed" message that day, not three. Complete on a working day:
+  silence.
+- **The schedule**: Supabase's pg_cron calls `/api/reminders/tick` every 5
+  minutes (nearly every call finds nothing due). **Install it once** from the
+  Reminder Agent page on the live site ("Show one-time setup" → Supabase SQL
+  Editor). The page says "The schedule is not running" until it is. Vercel's
+  daily crons (vercel.json, half an hour later) stand in, only if CRON_SECRET
+  is set. A late call still sends within 2 hours, never after.
+- **Once per person per time**: the run record is claimed by its key; each
+  notification carries `<date>:<slot>:<crs>`, so a retried run tells only the
+  shops not yet told. Failures leave the run open, up to 6 tries.
+- **Push is Web Push, not a native app** (there is none). On Android, Chrome
+  delivers it through FCM with the app closed, and Chrome's own notification
+  channel sounds it. A web page cannot choose the sound file or the channel's
+  importance; Silent Mode and Do Not Disturb stay the phone's. `public/sw.js`
+  has NO fetch handler: it caches nothing and never touches a page load.
+  - Each person must tap "Turn on reminders" once on their phone. An iPhone
+    needs the app on its Home Screen first. Without it, the reminder is in the
+    bell only and the history says "No phone turned on".
+  - A phone keeps its reminders after Sign out (a session lasts 12 hours; the
+    9 AM one comes before anybody signs in). It belongs to the last shop user
+    who opened the app on it.
+- **Keys** (push, schedule, receipts) are derived from APP_SESSION_SECRET.
+  Changing it means installing the schedule again; phones re-register when the
+  app is next opened.
+- **Delivered is not read**: "sent" = the push service took it; "delivered" =
+  the phone showed it (sw.js says so with a signed token) or the bell fetched
+  it; "read" = tapped or opened.
+- **Records**: crs_state scopes `reminders` and `push_device` (never
+  'global'); the reminders themselves are ordinary notifications, module
+  `reminders`, type SYSTEM, status 'sent' (never 'pending').
+- **Checked** on localhost with real Chrome and FCM, stubbed sign-in: turn on,
+  test alert, and pushes shown with every app page closed. **Not checked**: a
+  real Android phone (sound, Silent Mode, lock screen), an iPhone, the pg_cron
+  schedule, and the database writes of a real run.
+
 ## The Opening → Closing chain runs in date order
 
 A saved day sheet stores its own Opening. **Only the start of the chain — a day
@@ -4014,6 +4066,7 @@ npm run verify:gunny-sync       Gunny Save → Monthly Sales + last-day Daily En
 npm run verify:daily-bags       a "from Daily" row's typed bag counts: saved, kept by every republish and by Gunny Save, logged
 npm run verify:oap-statement    Reports OAP / APS / ANP: shops with an entry only, Monthly Sales figures, family from the master, one A4 landscape page per shop
 npm run verify:carry-forward    previous month Closing → this month Opening on Monthly Entry, for administrators too; chain, then last month published
+npm run verify:reminders        entry reminder agent: what is pending, holidays, once per person per time, retries, admin switches, delivered vs read, keys
 npm run verify:commodity-scope  Commodity Master scope: All Shops / one shop, Order position, server read filter, admin-only master, keying guard, a shop's own commodity on its statements / PV / Receipt
 npm run verify:page2-fill       CRS Page 2 and B6 fill their A4 landscape page: one page, larger type, nothing clipped (worst case), CRS 29 too, builders untouched
 npm run verify:receipt-edit     Receipt Register Edit (admin): shop, date, type, Receipt No., every line; in place with history; stock / months / COLL / statements follow; shop staff refused
@@ -4082,6 +4135,8 @@ of 22 shops' figures. Sheet names vary too (`CRS PAGE2`, `CRS PAGE2 `,
 - `0005_notifications.sql`, then `0007_notification_dedupe.sql`, too. Unlike 0004 nothing breaks without it — every
   approval proceeds and notifications are silently skipped — which is exactly
   why it is easy to forget: the bell just stays at zero forever
+- Entry reminders: install the schedule once from the live Reminder Agent page,
+  or none is ever sent (the page says so in red)
 - Supabase free tier **pauses after 7 days idle and has no backups** — upgrade
   before real users depend on it
 

@@ -24,6 +24,11 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // The reminders' service worker: a phone must always get the latest one.
+        source: '/sw.js',
+        headers: [{ key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' }],
+      },
+      {
         source: '/js/:path*',
         headers: [
           { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
