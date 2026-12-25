@@ -9,6 +9,7 @@
  * The payload shape is the engine's own backup format (see BACKUP_STORES in
  * src/legacy/18-backup-init.js), so nothing about the in-memory model changes.
  */
+import { gzipJson } from '@/lib/gzipJson';
 import { NextResponse, after } from 'next/server';
 import { supabaseAdmin, supabaseConfigured } from '@/lib/supabaseAdmin';
 import { SESSION_COOKIE, decodeSession } from '@/lib/session';
@@ -135,7 +136,7 @@ export async function GET(req: Request) {
     stores.__commodityMaster = masterForShop(stores.__commodityMaster as ScopedRow[], typeof session.crsId === 'number' ? session.crsId : null);
   }
 
-  return NextResponse.json({ stores, versions });
+  return gzipJson(req, { stores, versions });
 }
 
 export async function POST(req: Request) {

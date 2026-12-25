@@ -341,5 +341,56 @@ console.log('\nA partial save whose read-back fails keeps what is unsaved (CRS 2
   globalThis.fetch = realFetch;
 }
 
+console.log('\nThe first read fails (office, 2026-12-25: Monthly Entry drawn as an empty shop)');
+{
+  // A fresh browser: its own copy of the data layer.
+  const { crsData: fresh } = await import(pathToFileURL(join(root, 'src/lib/dataStore.ts')).href + '?fresh');
+  const realFetch = globalThis.fetch;
+  let bad = 1;
+  let status = 500;
+  let reads = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url) === '/api/state' && (init.method ?? 'GET') === 'GET') {
+      reads++;
+      if (bad-- > 0) {
+        if (status === 0) throw new TypeError('Failed to fetch');
+        return json(status, { error: 'x' });
+      }
+    }
+    return realFetch(url, init);
+  };
+  // The waits between tries are not what is under test.
+  const realTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...a) => realTimeout(fn, Math.min(ms, 5), ...a);
+
+  bad = 99;
+  check('while it fails: tried three times, then said', (await fresh.load()) === false && reads === 3 && fresh.status === 'error' && !!fresh.lastError);
+  check('…and the screens are told there are no records to draw', fresh.loaded === false);
+  fresh.update('entryStore', (d) => { d['9_2026-11-30'] = { a: {} }; });
+  server.calls.length = 0;
+  check('…and nothing typed there can be saved over the real records', (await fresh.save()) === false && !server.calls.some((c) => c.startsWith('POST')));
+  bad = 0;
+  await fresh.poll();
+  check('the next beat reads them, with no reload of the page', fresh.status === 'ready' && fresh.loaded && !fresh.lastError);
+  check('…the real records, not what was drawn meanwhile', !fresh.get('entryStore')['9_2026-11-30'] && same(fresh.get('entryStore'), server.rows.entryStore.data));
+
+  const again = (await import(pathToFileURL(join(root, 'src/lib/dataStore.ts')).href + '?again')).crsData;
+  bad = 1; status = 0; reads = 0;
+  check('one dropped connection is not even noticed', (await again.load()) === true && reads === 2 && again.loaded);
+  const out = (await import(pathToFileURL(join(root, 'src/lib/dataStore.ts')).href + '?out')).crsData;
+  bad = 99; status = 401; reads = 0;
+  check('an ended sign-in is said at once, not retried', (await out.load()) === false && reads === 1 && /sign in again/.test(out.lastError));
+  globalThis.setTimeout = realTimeout;
+  globalThis.fetch = realFetch;
+
+  const { gzipJson } = await import(pathToFileURL(join(root, 'src/lib/gzipJson.ts')).href);
+  const { gunzipSync } = await import('node:zlib');
+  const big = { stores: { entryStore: Object.fromEntries(Array.from({ length: 30000 }, (_, i) => [`${i}_அரிசி`, { a: { BRA: { open: i, sales: 1, close: i - 1 } } }])) } };
+  const packed = await gzipJson(new Request('http://x', { headers: { 'accept-encoding': 'gzip, br' } }), big);
+  const buf = Buffer.from(await packed.arrayBuffer());
+  check('the answer leaves the server compressed, and unpacks to exactly the same records', packed.headers.get('content-encoding') === 'gzip' && buf.length < J(big).length / 4 && gunzipSync(buf).toString() === J(big));
+  check('a client that cannot unpack gets it plain', same(await (await gzipJson(new Request('http://x'), big)).json(), big));
+}
+
 console.log(`\n${failures ? `${failures} FAILED` : 'LIVE SYNC OK'}`);
 process.exitCode = failures ? 1 : 0;

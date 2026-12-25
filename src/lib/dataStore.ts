@@ -87,6 +87,9 @@ const KEEPALIVE_MAX = 60_000;
 /** Waits before trying a save again whose connection dropped (see `post`). */
 const RETRY_DELAYS_MS = [1000, 3000];
 
+/** Waits before asking again when the records could not be read (see `load`). */
+const LOAD_RETRY_MS = [1000, 3000];
+
 /** What a save that never reached the server says, in place of "Failed to fetch". */
 export const NO_CONNECTION =
   'Could not reach the server — the internet connection dropped. Your figures are still on this screen and are sent again automatically; press Save once the connection is back.';
@@ -113,6 +116,11 @@ class CrsDataStore {
   private edits: EditHints = {};
 
   status: DataStatus = 'idle';
+  /**
+   * The records have been read at least once. Until then a screen must not
+   * draw figures: empty stores look exactly like a shop with no data.
+   */
+  loaded = false;
   lastError = '';
   users: EngineUser[] = [];
 
@@ -173,19 +181,38 @@ class CrsDataStore {
   }
 
   // ── Load ──────────────────────────────────────────────────────────────────
+  /**
+   * Read everything. A read that fails is tried twice more, then the status is
+   * 'error' and the live beat keeps asking (`poll`) until it succeeds. It used
+   * to be asked once: one failed read left Daily and Monthly Entry drawn as an
+   * empty shop, all zeros, until the page was reloaded (office, 2026-12-25).
+   */
   async load(): Promise<boolean> {
     if (this.loading) return false;
     this.loading = true;
-    this.status = this.status === 'ready' ? 'ready' : 'loading';
+    if (this.status === 'idle') this.status = 'loading';
     this.emit();
     try {
-      const [stateRes, usersRes] = await Promise.all([
-        fetch('/api/state', { headers: { Accept: 'application/json' } }),
-        fetch('/api/users', { headers: { Accept: 'application/json' } }),
-      ]);
-      if (!stateRes.ok) throw new Error(`state: server returned ${stateRes.status}`);
-      const payload = await stateRes.json();
-      const stores = (payload?.stores ?? {}) as Record<string, unknown>;
+      let stateRes!: Response;
+      let usersRes!: Response;
+      let payload: { stores?: unknown; versions?: unknown } | null = null;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          [stateRes, usersRes] = await Promise.all([
+            fetch('/api/state', { cache: 'no-store', headers: { Accept: 'application/json' } }),
+            fetch('/api/users', { cache: 'no-store', headers: { Accept: 'application/json' } }),
+          ]);
+          if (stateRes.status === 401) throw Object.assign(new Error('Your sign-in has ended. Please sign out and sign in again.'), { final: true });
+          if (!stateRes.ok) throw new Error(`The server could not read the records (${stateRes.status}).`);
+          payload = await stateRes.json();
+          if (!payload?.stores || typeof payload.stores !== 'object') throw new Error('The server sent an incomplete answer.');
+          break;
+        } catch (err) {
+          if ((err as { final?: boolean }).final || attempt >= LOAD_RETRY_MS.length) throw err;
+          await new Promise((r) => setTimeout(r, LOAD_RETRY_MS[attempt]));
+        }
+      }
+      const stores = payload.stores as Record<string, unknown>;
       const versions = (payload?.versions ?? {}) as Record<string, number>;
 
       for (const [key, value] of Object.entries(stores)) {
@@ -200,11 +227,12 @@ class CrsDataStore {
       }
 
       this.status = 'ready';
+      this.loaded = true;
       this.lastError = '';
       return true;
     } catch (err) {
       this.status = 'error';
-      this.lastError = err instanceof Error ? err.message : String(err);
+      this.lastError = err instanceof TypeError ? 'The server could not be reached. Please check the internet connection.' : err instanceof Error ? err.message : String(err);
       return false;
     } finally {
       this.loading = false;
@@ -495,6 +523,11 @@ class CrsDataStore {
   }
 
   async poll(): Promise<void> {
+    // The records could not be read: ask again, rather than leave the screen without them.
+    if (this.status === 'error' && !this.loading) {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') await this.load();
+      return;
+    }
     if (this.status !== 'ready' || this.polling || this.loading) return;
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
     this.polling = true;
@@ -607,6 +640,15 @@ export function useLiveRevision(topic: LiveTopic): number | string {
     crsData.subscribe,
     () => crsData.getRevision(topic),
     () => (topic === 'clears' ? 0 : ''),
+  );
+}
+
+/** Have the records been read at least once? */
+export function useDataLoaded(): boolean {
+  return useSyncExternalStore(
+    crsData.subscribe,
+    () => crsData.loaded,
+    () => false,
   );
 }
 

@@ -18,6 +18,7 @@ import { crsData } from '@/lib/dataStore';
 import NotificationBell from '@/components/NotificationBell';
 import MessagePopup from '@/components/MessagePopup';
 import PaymentReminderPopup from '@/components/PaymentReminderPopup';
+import DataGate from '@/components/DataGate';
 import PhoneReminders from '@/components/PhoneReminders';
 import { inbox } from '@/lib/notify/client';
 
@@ -203,7 +204,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div id="content">
           {/* A shop user whose phone is not yet set up for reminders is asked here. */}
           {isAdmin || pathname === '/notifications' ? null : <PhoneReminders variant="banner" />}
-          {children}
+          <DataGate>{children}</DataGate>
         </div>
       </div>
       {/* Important and urgent messages, in front of everything until acknowledged. */}

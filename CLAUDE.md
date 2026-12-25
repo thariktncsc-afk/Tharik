@@ -2956,6 +2956,22 @@ autosave had stored the remittance at 20:09 IST).
   screen for the autosave.
 - `verify:live-sync` holds all four cases.
 
+**Screens never draw before the records are read** (office, 2026-12-25:
+CRS 9 November shown as an empty shop, "Restore Missing Data";
+`verify:live-sync`). Nothing was lost: 1,088 day sheets, all there.
+- **The fault**: `load()` asked once. One failed read left every store empty,
+  and an empty store draws as a shop with no data: default commodities, 0.000,
+  "Keyed by month. No day sheets this month", with no error. Nothing asked
+  again (`poll` needs 'ready'). Nothing could be saved in that state either,
+  so the zeros never reached the database.
+- **Now** a failed read is tried twice more, then on every live beat until it
+  lands. `DataGate` (app layout) shows Loading, or why not, in place of any
+  screen that reads the stores, until `crsData.loaded`. After that a failed
+  re-read is a line above the screen; what is typed stays.
+- **`/api/state` answers gzipped from the function** (`gzipJson`). Vercel
+  refuses an answer over 4.5 MB as the function sends it; this one had reached
+  4.03 MB and grows ~1 MB a month. Compressed it is 0.33 MB.
+
 **A save sends only the records that changed** (office, 2026-11-29: "saving
 takes too long", every module, every user; `src/lib/statePatch.ts`).
 - **The cause**: every save posted whole stores. `entryStore` holds every
