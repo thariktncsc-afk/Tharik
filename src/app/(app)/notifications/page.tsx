@@ -32,6 +32,7 @@ import {
   type Filter,
 } from '@/lib/notify/client';
 import MessageView from '@/components/MessageView';
+import PhoneReminders from '@/components/PhoneReminders';
 
 const PAGE = 30;
 
@@ -110,6 +111,8 @@ export default function NotificationsPage() {
           </button>
         ) : null}
       </div>
+
+      {isAdmin ? null : <PhoneReminders variant="card" />}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
         {filtersFor(isAdmin).map((f) => (

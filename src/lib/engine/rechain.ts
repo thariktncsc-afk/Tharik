@@ -37,7 +37,7 @@ import type { Commodity, DayEntry } from '@/lib/engine/commodities';
 import type { ReceiptRow } from '@/lib/engine/receiptRollup';
 import { isProjectedSheet } from '@/lib/engine/monthProjection';
 import { resyncReceiptMonth, type ReceiptSyncResult, type ReceiptSyncStores } from '@/lib/engine/receiptSync';
-import { buildChainIndex, isOpenFixed, openingFor } from '@/lib/engine/stockChain';
+import { buildChainIndex, isOpenFixed, openingFor, type ChainIndex } from '@/lib/engine/stockChain';
 import { TOLERANCE } from '@/lib/stockGuard';
 
 export type ChainStores = { entryStore: unknown; inspectionStore: unknown; receiptStore: unknown };
@@ -58,14 +58,51 @@ const near = (a: number, b: number) => Math.abs(a - b) <= TOLERANCE;
 /** Kilos carry three decimals; anything finer is float noise from the sums. */
 const kg = (n: number) => Math.round(n * 1000) / 1000;
 
-/** Rebuild one shop's chain for every sheet dated `fromDate` or later. */
+/**
+ * Where the walk really starts: the earliest sheet BEFORE `fromDate` whose
+ * stored Receipt is not what the Receipt Register holds for its date — or
+ * `fromDate` itself when there is none, which is every ordinary save.
+ *
+ * Such a sheet is a write that was lost. A receipt saved after its day sheet
+ * rewrites that sheet in the same save, but each store is its own row, and on
+ * 23-12-2026 CRS 25's receipt and month landed while the day-sheet row did
+ * not: the sheet went on storing Receipt 0 beside a register that said 340.
+ * Nothing rewrote it afterwards, because a rebuild only walked forward from
+ * the date being saved. Starting at the lagging sheet instead means the shop's
+ * next save of any later day — or any other balance-moving write — puts it
+ * right, through the same code, and the months it moves republish with it.
+ *
+ * Only "the register speaks and the sheet disagrees" counts. A Receipt keyed
+ * by hand on a date the register has no receipt for stands, as it always has.
+ */
+function lagStart(ix: ChainIndex, fromDate: string): string {
+  let start = fromDate;
+  for (const [ds, day] of Object.entries(ix.receipts)) {
+    if (ds >= start) continue;
+    const sheet = ix.sheets[ds] as (DayEntry & Loose) | undefined;
+    if (!sheet || isProjectedSheet(sheet)) continue;
+    const lags = Object.entries(day).some(([id, qty]) => {
+      if (!(qty > 0)) return false;
+      const row = (sheet.a?.[id] ?? sheet.b?.[id]) as unknown as Loose | undefined;
+      return !!row && !near(num(row.receipt), qty);
+    });
+    if (lags) start = ds;
+  }
+  return start;
+}
+
+/**
+ * Rebuild one shop's chain for every sheet dated `fromDate` or later — and
+ * from an earlier sheet that lags the Receipt Register, if one does (lagStart).
+ */
 export function rebuildChain(stores: ChainStores, crsId: number, fromDate: string): Rechained {
   const next: Record<string, DayEntry> = { ...(isObj(stores.entryStore) ? (stores.entryStore as Record<string, DayEntry>) : {}) };
   const insp: Loose = isObj(stores.inspectionStore) ? stores.inspectionStore : {};
   const ix = buildChainIndex(next, insp, Array.isArray(stores.receiptStore) ? (stores.receiptStore as ReceiptRow[]) : [], crsId);
 
+  const start = lagStart(ix, fromDate);
   const dates: string[] = [];
-  for (const ds of ix.sheetDates.filter((d) => d >= fromDate).sort()) {
+  for (const ds of ix.sheetDates.filter((d) => d >= start).sort()) {
     const sheet = ix.sheets[ds];
     if (!sheet || isProjectedSheet(sheet)) continue;
     const dayInsp = isObj(insp[`${crsId}_${ds}`]) ? (insp[`${crsId}_${ds}`] as Loose) : {};

@@ -27,6 +27,7 @@ const APP_PATHS = [
   '/settings',
   '/audit',
   '/payment-access',
+  '/reminders',
 ];
 
 export function middleware(req: NextRequest) {
@@ -64,5 +65,6 @@ export const config = {
     '/users/:path*',
     '/settings/:path*',
     '/audit/:path*',
+    '/reminders/:path*',
   ],
 };

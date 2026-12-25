@@ -18,6 +18,8 @@ import { crsData } from '@/lib/dataStore';
 import NotificationBell from '@/components/NotificationBell';
 import MessagePopup from '@/components/MessagePopup';
 import PaymentReminderPopup from '@/components/PaymentReminderPopup';
+import DataGate from '@/components/DataGate';
+import PhoneReminders from '@/components/PhoneReminders';
 import { inbox } from '@/lib/notify/client';
 
 const MENU = [
@@ -41,6 +43,7 @@ const MENU = [
 ];
 const ADMIN = [
   { href: '/messages', icon: '📣', label: 'Messages' },
+  { href: '/reminders', icon: '⏰', label: 'Reminder Agent' },
   { href: '/pv-officers', icon: '🧑‍💼', label: 'PV Officers' },
   { href: '/users', icon: '👥', label: 'Users' },
   { href: '/payment-access', icon: '🎛️', label: 'Payment Access Control' },
@@ -48,7 +51,7 @@ const ADMIN = [
   { href: '/audit', icon: '📜', label: 'Activity Log' },
 ];
 // Mirrors adminNavLabels in 07-auth.js — hidden from non-admin roles.
-const ADMIN_ONLY = new Set(['CRS Shops', 'Commodities', 'Users', 'Settings', 'Activity Log', 'Reports', 'PV Officers', 'Messages', 'Payment Access Control']);
+const ADMIN_ONLY = new Set(['CRS Shops', 'Commodities', 'Users', 'Settings', 'Activity Log', 'Reports', 'PV Officers', 'Messages', 'Reminder Agent', 'Payment Access Control']);
 
 function fmtDate(d: Date) {
   return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, ' ');
@@ -198,7 +201,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <div className="tb-date">{today}</div>
           </div>
         </div>
-        <div id="content">{children}</div>
+        <div id="content">
+          {/* A shop user whose phone is not yet set up for reminders is asked here. */}
+          {isAdmin || pathname === '/notifications' ? null : <PhoneReminders variant="banner" />}
+          <DataGate>{children}</DataGate>
+        </div>
       </div>
       {/* Important and urgent messages, in front of everything until acknowledged. */}
       <MessagePopup />

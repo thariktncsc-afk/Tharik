@@ -147,6 +147,7 @@ export const MODULES = [
   'DSS',
   'Reports',
   'Notifications',
+  'Reminder Agent',
   'Users',
   'CRS Shops',
   'Masters',

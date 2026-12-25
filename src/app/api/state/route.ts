@@ -9,6 +9,7 @@
  * The payload shape is the engine's own backup format (see BACKUP_STORES in
  * src/legacy/18-backup-init.js), so nothing about the in-memory model changes.
  */
+import { gzipJson } from '@/lib/gzipJson';
 import { NextResponse, after } from 'next/server';
 import { supabaseAdmin, supabaseConfigured } from '@/lib/supabaseAdmin';
 import { SESSION_COOKIE, decodeSession } from '@/lib/session';
@@ -29,6 +30,13 @@ import { reconcileShops } from '@/lib/stockInitServer';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+// A save normally answers in under a second. The time is for the bad moment:
+// a write that failed is tried again (WRITE_RETRY_MS), and a function stopped
+// half way through its writes is exactly the partial save that retry prevents.
+export const maxDuration = 60;
+
+/** Waits before a store write that FAILED (an error, not a conflict) is tried again. */
+const WRITE_RETRY_MS = [400, 1500];
 
 /** Everything in BACKUP_STORES, plus the three pseudo-stores for counters/config. */
 const ALLOWED_KEYS = new Set([
@@ -128,7 +136,7 @@ export async function GET(req: Request) {
     stores.__commodityMaster = masterForShop(stores.__commodityMaster as ScopedRow[], typeof session.crsId === 'number' ? session.crsId : null);
   }
 
-  return NextResponse.json({ stores, versions });
+  return gzipJson(req, { stores, versions });
 }
 
 export async function POST(req: Request) {
@@ -382,19 +390,37 @@ export async function POST(req: Request) {
     }
 
     // Existing row: the update only matches while the version is untouched.
-    const { data, error } = await db
-      .from('crs_state')
-      .update({
-        data: value,
-        version: expected + 1,
-        updated_at: new Date().toISOString(),
-        updated_by: session.username,
-      })
-      .eq('scope', 'global')
-      .eq('store_key', key)
-      .eq('version', expected)
-      .select('version')
-      .maybeSingle();
+    const attempt = () =>
+      db
+        .from('crs_state')
+        .update({
+          data: value,
+          version: expected + 1,
+          updated_at: new Date().toISOString(),
+          updated_by: session.username,
+        })
+        .eq('scope', 'global')
+        .eq('store_key', key)
+        .eq('version', expected)
+        .select('version')
+        .maybeSingle();
+
+    let { data, error } = await attempt();
+    // An ERROR is not a conflict: the database (or the way to it) failed this
+    // one write while the stores beside it landed. The day sheets are the
+    // largest row by far and so the likeliest to fail, which left a receipt
+    // saved and its day sheet not (CRS 25, 23-12-2026). So it is tried again,
+    // twice at most. The version check makes that safe: if the first attempt
+    // did land after all, the row has moved on, nothing matches, and it is
+    // answered as a conflict — which the data layer settles by reading the
+    // row back.
+    for (const wait of WRITE_RETRY_MS) {
+      if (!error) break;
+      console.error('[api/state] write failed, trying again:', key, error.code, error.message);
+      await new Promise((r) => setTimeout(r, wait));
+      ({ data, error } = await attempt());
+    }
+    if (error) console.error('[api/state] write failed:', key, error.code, error.message);
 
     if (error || !data) conflicts.push(key);
     else savedVersions[key] = data.version;

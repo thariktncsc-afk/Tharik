@@ -335,6 +335,23 @@ export default function ReceiptPage() {
     // already sending, which told the clerk "not saved" for a receipt that
     // landed a moment later. This waits on that save's answer instead.
     if (!(await crsData.saveConfirmed())) {
+      // "No" is three different answers, and only a REFUSAL leaves the form
+      // to be corrected and saved again (the data layer has taken the
+      // server's copy back, so the receipt is off this screen). In the other
+      // two the receipt exists — stored, with the day sheet still to follow,
+      // or on this screen waiting for the connection — and pressing Save
+      // again would key the same delivery a SECOND time under a new number.
+      const has = (rows: ReceiptRec[] | undefined) => (rows ?? []).some((r) => r.id === rec.id);
+      const stored = has(crsData.getSaved<ReceiptRec[]>('receiptStore'));
+      if (stored || has(crsData.get<ReceiptRec[]>('receiptStore'))) {
+        setFormOpen(false);
+        setBanner(
+          stored
+            ? `✓ Receipt ${rec.receiptNo} is saved. Daily and Monthly Entry are still being updated and follow automatically — do not key it again.`
+            : `⚠ Receipt ${rec.receiptNo} is not saved yet: ${crsData.lastError || 'the connection dropped.'} It is on this list and is sent automatically — do not key it again.`,
+        );
+        return;
+      }
       setBanner(refusal('Receipt not saved'));
       return;
     }

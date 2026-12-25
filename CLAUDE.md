@@ -208,6 +208,16 @@ DSS fee (`daysWithEntries` in `/api/payments`) counts the same set, so a shop
 pays for exactly the pages it gets. The legacy DSS builder is unchanged — it
 is handed the augmented entryStore. `npm run verify:dss-days`.
 
+**Every page is the day as the chain works it out** (2026-12-24,
+`dssEntryStore`). The DSS reads Opening and Receipt off the sheet, and a
+stored sheet is a copy that can lag the register (see "A save that lands in
+part never drops the rest"). So the sheets are first run through the rebuild
+every save uses (`rebuildChain`, in memory, never stored): Opening carried, a
+fixed Opening kept, Receipt the register's, that date's inspection, Total,
+Closing. Sales and everything keyed are untouched, and a Monthly Entry
+projection is handed over as it is. A sheet already in step comes back
+unchanged, so the DSS now always equals Daily Entry's screen.
+
 ### The DSS viewer on a phone
 
 `17-dss-export.js`, the viewer's own CSS: an `@media screen and (max-width:560px)`
@@ -620,6 +630,58 @@ pair there; no schema change.
 
 `npm run verify:notifications` covers who a message reaches, the read-time
 rules and the approval wording.
+
+## The entry reminder agent
+
+Office, 2026-12-25 (`src/lib/reminders/`, `/api/reminders/**`, `/reminders`
+admin only, `npm run verify:reminders`). 9:00, 14:30 and 18:00 IST: each
+shop is checked against the database, and only one with something pending is
+reminded, naming the sections. **No migration, but ONE setup step** (below).
+- **What is pending** (`checkShop`, core.ts), from how the shop works:
+  - Daily Sales: shops keyed BY DAY only (`keyingMode`). Today's sheet, plus
+    working days missed in the last 7. A holiday is never a missed day.
+  - Monthly Sales: shops keyed BY MONTH; a month not closed.
+  - Card Details / Allotment: from day 25 (live shops save them at the month's
+    end), and last month's until saved. Gunny the same, off by default.
+  - Receipt: only when the whole month has none by day 15. Nothing in the
+    database can say a delivery is missing on a given day.
+  - Days, sections, times, words, holidays and shops are the administrator's.
+- **Holidays**: the holiday words when something is pending; when nothing is,
+  one "completed" message that day, not three. Complete on a working day:
+  silence.
+- **The schedule**: Supabase's pg_cron calls `/api/reminders/tick` every 5
+  minutes (nearly every call finds nothing due). **Install it once** from the
+  Reminder Agent page on the live site ("Show one-time setup" → Supabase SQL
+  Editor). The page says "The schedule is not running" until it is. Vercel's
+  daily crons (vercel.json, half an hour later) stand in, only if CRON_SECRET
+  is set. A late call still sends within 2 hours, never after.
+- **Once per person per time**: the run record is claimed by its key; each
+  notification carries `<date>:<slot>:<crs>`, so a retried run tells only the
+  shops not yet told. Failures leave the run open, up to 6 tries.
+- **Push is Web Push, not a native app** (there is none). On Android, Chrome
+  delivers it through FCM with the app closed, and Chrome's own notification
+  channel sounds it. A web page cannot choose the sound file or the channel's
+  importance; Silent Mode and Do Not Disturb stay the phone's. `public/sw.js`
+  has NO fetch handler: it caches nothing and never touches a page load.
+  - Each person must tap "Turn on reminders" once on their phone. An iPhone
+    needs the app on its Home Screen first. Without it, the reminder is in the
+    bell only and the history says "No phone turned on".
+  - A phone keeps its reminders after Sign out (a session lasts 12 hours; the
+    9 AM one comes before anybody signs in). It belongs to the last shop user
+    who opened the app on it.
+- **Keys** (push, schedule, receipts) are derived from APP_SESSION_SECRET.
+  Changing it means installing the schedule again; phones re-register when the
+  app is next opened.
+- **Delivered is not read**: "sent" = the push service took it; "delivered" =
+  the phone showed it (sw.js says so with a signed token) or the bell fetched
+  it; "read" = tapped or opened.
+- **Records**: crs_state scopes `reminders` and `push_device` (never
+  'global'); the reminders themselves are ordinary notifications, module
+  `reminders`, type SYSTEM, status 'sent' (never 'pending').
+- **Checked** on localhost with real Chrome and FCM, stubbed sign-in: turn on,
+  test alert, and pushes shown with every app page closed. **Not checked**: a
+  real Android phone (sound, Silent Mode, lock screen), an iPhone, the pg_cron
+  schedule, and the database writes of a real run.
 
 ## The Opening → Closing chain runs in date order
 
@@ -2894,6 +2956,22 @@ autosave had stored the remittance at 20:09 IST).
   screen for the autosave.
 - `verify:live-sync` holds all four cases.
 
+**Screens never draw before the records are read** (office, 2026-12-25:
+CRS 9 November shown as an empty shop, "Restore Missing Data";
+`verify:live-sync`). Nothing was lost: 1,088 day sheets, all there.
+- **The fault**: `load()` asked once. One failed read left every store empty,
+  and an empty store draws as a shop with no data: default commodities, 0.000,
+  "Keyed by month. No day sheets this month", with no error. Nothing asked
+  again (`poll` needs 'ready'). Nothing could be saved in that state either,
+  so the zeros never reached the database.
+- **Now** a failed read is tried twice more, then on every live beat until it
+  lands. `DataGate` (app layout) shows Loading, or why not, in place of any
+  screen that reads the stores, until `crsData.loaded`. After that a failed
+  re-read is a line above the screen; what is typed stays.
+- **`/api/state` answers gzipped from the function** (`gzipJson`). Vercel
+  refuses an answer over 4.5 MB as the function sends it; this one had reached
+  4.03 MB and grows ~1 MB a month. Compressed it is 0.33 MB.
+
 **A save sends only the records that changed** (office, 2026-11-29: "saving
 takes too long", every module, every user; `src/lib/statePatch.ts`).
 - **The cause**: every save posted whole stores. `entryStore` holds every
@@ -2922,6 +3000,61 @@ takes too long", every module, every user; `src/lib/statePatch.ts`).
   `crs_state_audit` keeps a full copy per version (1,386 of `entryStore`
   by 2026-11-29). Writing patches in the database, or a row per shop, would
   be the next step.
+
+**A save that lands in part never drops the rest** (sweep of live data,
+2026-12-24; `verify:live-sync`, `verify:chain-rebuild`, `verify:dss-days`).
+- **The fault**: CRS 25 saved its 23-12-2026 day sheet at 16:22, then an
+  Advance receipt for that date at 16:25. Each store is its own row: the
+  receipt, the counter and the month landed (16:25:11), the day-sheet row
+  did not, and nothing wrote it afterwards.
+  - The sheet went on storing Receipt 0 / Closing 57 for Palm Oil beside a
+    register saying 340. Daily Entry, the month and the next day's Opening
+    were right (they read the register); the DSS page would have printed
+    Receipt blank and Closing 57.
+  - The request took ~19 s on the server (its log row is that late). The
+    same save replayed on the real handler writes all four stores, so the
+    logic was right: the largest row's write failed.
+- **Four causes, four fixes**:
+  - **The browser threw the unsaved sheet away.** After a 409 the data
+    layer reads the conflicting stores back; when THAT read failed it
+    reloaded everything, replacing the unsaved records with the server's
+    copy. It now keeps them, says `NO_CONNECTION`, and the next autosave
+    sends them (`send`, dataStore.ts).
+  - **The server called a failed write a conflict**, silently. An ERROR
+    (not a version mismatch) is now logged (`[api/state] write failed…`)
+    and tried again, after 0.4 s and 1.5 s (`WRITE_RETRY_MS`). The version
+    check makes that safe. The route has `maxDuration = 60`.
+  - **Nothing healed a sheet that lagged.** A rebuild walked forward from
+    the date being saved. It now starts at the earliest sheet whose stored
+    Receipt is not the register's (`lagStart`, rechain.ts), so the shop's
+    next save of any later day puts it right and republishes its month.
+    Only "the register speaks and the sheet disagrees" counts: a Receipt
+    keyed where the register has none stands.
+  - **The Receipt page said "not saved" for a receipt that was.** Its form
+    stayed open, and a second press keys the same delivery again under a new
+    number. A "no" from the save now leaves the form open only for a
+    REFUSAL. A receipt that is stored (its day sheet still to follow), or
+    still on the screen waiting for the connection, closes the form and
+    says which, with "do not key it again".
+- **The DSS no longer reads a stored copy**: see "Which dates get a DSS
+  page" (`dssEntryStore`).
+- **Live, read only, 2026-12-24**:
+  - 1,146 DSS pages, old reading against new: 1 changed, CRS 25's 23-12,
+    preview and .xlsx, to the register's figures.
+  - A rebuild from a later date for every shop rewrites only that sheet's
+    8 rows.
+  - Real handler on a stand-in database: one failed write → retried, 200,
+    nothing partial; failing every time → 409 as before, the cause logged;
+    a real conflict → 409 at once.
+- **Not written**: CRS 25's stored sheet. Its next Daily Entry save heals
+  it, or `node tools/repair-stock-chain.mjs --crs=25 --write`.
+- **Still open**: `entryStore` is 3.5 MB and written whole on every save,
+  with a full copy in `crs_state_audit` (≈ 3 GB of JSON by 2026-12-24).
+  That write is the one that fails. A row per shop, or patches applied in
+  the database, needs a migration.
+- `verify:stock-chain` had failed since 2026-10-07: one case still expected
+  "nothing to carry" for a commodity the earlier sheet lacks. It now states
+  that date's rule (0, plus what was received since).
 
 ## The save-success tick
 
@@ -3742,6 +3875,31 @@ verify:pv-gunny` §7).
   - Monthly Sales is unchanged, and 0 writes.
 
 
+### The automatic PV prints Shortage, Excess and Transfer
+
+Sweep of live data, 2026-12-25 (`pvAggregatePeriod`, `verify:pv-quarter` §12).
+- **The fault**: the Automatic PV left the inspection figures out, so its
+  Balance stated a shortage as stock still held. CRS 8 Oct–Dec BRA printed 35
+  where Monthly Sales closes at 0; CRS 5 Sugar printed 763.644 for 755.644.
+  Its Balance also disagreed with the next quarter's Opening (12 rows). The
+  Manual PV was right.
+- **Now** it follows the Manual PV's arithmetic: TOTAL = Opening + Receipt +
+  Transfer + Excess; Balance = TOTAL − Issues − Shortage, each in its own
+  column. A row with no adjustment leaves those cells blank, as before.
+- **Only for periods ending October 2026 or later** (`PV_ADJUSTMENTS_FROM`).
+  The office's instruction, 2026-12-25: no value of a PV already made may
+  change, Manual or Automatic. So Jul–Sep 2026 still prints without the
+  shortage (CRS 5, 10, 14, 23, 25, 27). The year 2026-27 states it.
+- A month keyed by month after one keyed by day keeps its own sales: the
+  "are there day sheets?" test is per month.
+- **Printing**: a commodity outside the shop's list prints by its master name
+  (CRS 20's OAP FRK printed `OAP_FRK`), and not at all when it holds nothing.
+  Whole numbers never print as `713.000`. Officer and shop names are escaped.
+- **Live, read only**, Oct–Dec and the year, every shop: every
+  Balance equals Monthly Sales and carries into the next quarter, except CRS 9
+  Police BRA (closes September at 0, opens October at 1 by an administrator's
+  Opening correction).
+
 ### The automatic PV's Gunny is Gunny Stock Management's
 
 Office, 2026-10-01 (`pvQuarter.ts` `pvPeriodGunny`, `npm run
@@ -3924,6 +4082,7 @@ npm run verify:gunny-sync       Gunny Save → Monthly Sales + last-day Daily En
 npm run verify:daily-bags       a "from Daily" row's typed bag counts: saved, kept by every republish and by Gunny Save, logged
 npm run verify:oap-statement    Reports OAP / APS / ANP: shops with an entry only, Monthly Sales figures, family from the master, one A4 landscape page per shop
 npm run verify:carry-forward    previous month Closing → this month Opening on Monthly Entry, for administrators too; chain, then last month published
+npm run verify:reminders        entry reminder agent: what is pending, holidays, once per person per time, retries, admin switches, delivered vs read, keys
 npm run verify:commodity-scope  Commodity Master scope: All Shops / one shop, Order position, server read filter, admin-only master, keying guard, a shop's own commodity on its statements / PV / Receipt
 npm run verify:page2-fill       CRS Page 2 and B6 fill their A4 landscape page: one page, larger type, nothing clipped (worst case), CRS 29 too, builders untouched
 npm run verify:receipt-edit     Receipt Register Edit (admin): shop, date, type, Receipt No., every line; in place with history; stock / months / COLL / statements follow; shop staff refused
@@ -3992,6 +4151,8 @@ of 22 shops' figures. Sheet names vary too (`CRS PAGE2`, `CRS PAGE2 `,
 - `0005_notifications.sql`, then `0007_notification_dedupe.sql`, too. Unlike 0004 nothing breaks without it — every
   approval proceeds and notifications are silently skipped — which is exactly
   why it is easy to forget: the bell just stays at zero forever
+- Entry reminders: install the schedule once from the live Reminder Agent page,
+  or none is ever sent (the page says so in red)
 - Supabase free tier **pauses after 7 days idle and has no backups** — upgrade
   before real users depend on it
 
