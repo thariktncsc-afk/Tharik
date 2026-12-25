@@ -83,6 +83,14 @@ export function pvCommodityScope(crsId: number): Set<string> | null {
   return new Set([...CRS29_STOCK.map((c) => c.id), 'EMPTY_BAG', 'EMPTY_BOX']);
 }
 
+/**
+ * The first month whose Automatic PV states Shortage / Excess / Transfer.
+ * The office asked that no value of a PV already made should change
+ * (2026-12-25), so a period that ENDS before this prints as it always did.
+ */
+export const PV_ADJUSTMENTS_FROM = { year: 2026, month: 10 };
+const monthNo = (m: { year: number; month: number }) => m.year * 12 + m.month;
+
 export function pvAggregatePeriod(
   crsIds: number[],
   months: { year: number; month: number }[],
@@ -94,6 +102,7 @@ export function pvAggregatePeriod(
   let totalSales = 0;
   let totalReceipts = 0;
   const daysSet = new Set<string>();
+  const adjusts = months.some((m) => monthNo(m) >= monthNo(PV_ADJUSTMENTS_FROM));
 
   for (const cid of crsIds) {
     for (const ym of months) {
@@ -162,10 +171,13 @@ export function pvAggregatePeriod(
             // Oct–Dec BRA 35 kg where Monthly Sales closes at 0. The same
             // reading as the 3-month PV's flowOf: a stored transfer is outward,
             // the row's is net (in +), and C.S leaves stock as a sale does.
-            row.excess = (row.excess ?? 0) + (Number(sv.excess) || 0);
-            row.shortage = (row.shortage ?? 0) + (Number(sv.shortage) || 0);
-            row.transfer = (row.transfer ?? 0) - (Number(sv.transfer) || 0);
-            row.issues += Number(sv.cs) || 0;
+            // (Periods from PV_ADJUSTMENTS_FROM on; an earlier PV is left as made.)
+            if (adjusts) {
+              row.excess = (row.excess ?? 0) + (Number(sv.excess) || 0);
+              row.shortage = (row.shortage ?? 0) + (Number(sv.shortage) || 0);
+              row.transfer = (row.transfer ?? 0) - (Number(sv.transfer) || 0);
+              row.issues += Number(sv.cs) || 0;
+            }
             // Sales/amount come from the day sheets where they exist; take the
             // month's own figures only when no sheet spoke for this commodity.
             if (!sheets) {

@@ -3818,12 +3818,16 @@ Sweep of live data, 2026-12-25 (`pvAggregatePeriod`, `verify:pv-quarter` §12).
 - **Now** it follows the Manual PV's arithmetic: TOTAL = Opening + Receipt +
   Transfer + Excess; Balance = TOTAL − Issues − Shortage, each in its own
   column. A row with no adjustment leaves those cells blank, as before.
+- **Only for periods ending October 2026 or later** (`PV_ADJUSTMENTS_FROM`).
+  The office's instruction, 2026-12-25: no value of a PV already made may
+  change, Manual or Automatic. So Jul–Sep 2026 still prints without the
+  shortage (CRS 5, 10, 14, 23, 25, 27). The year 2026-27 states it.
 - A month keyed by month after one keyed by day keeps its own sales: the
   "are there day sheets?" test is per month.
 - **Printing**: a commodity outside the shop's list prints by its master name
   (CRS 20's OAP FRK printed `OAP_FRK`), and not at all when it holds nothing.
   Whole numbers never print as `713.000`. Officer and shop names are escaped.
-- **Live, read only**, Jul–Sep, Oct–Dec and the year, every shop: every
+- **Live, read only**, Oct–Dec and the year, every shop: every
   Balance equals Monthly Sales and carries into the next quarter, except CRS 9
   Police BRA (closes September at 0, opens October at 1 by an administrator's
   Opening correction).

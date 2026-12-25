@@ -1055,6 +1055,9 @@ console.log('\n10. The PV\'s commodity rows and its NOTE row');
   check('printed in their own columns: Shortage 12, Balance 14, Excess 17, TRANSFER', b?.[20] === '35' && b[27] === '0' && w?.[35] === '2' && w[14] === '-10' && w[27] === '92');
   check('a row without an adjustment leaves those cells blank', b?.[14] === '' && b[35] === '' && w?.[20] === '');
 
+  const sep = S.pvAggregatePeriod([5], [7, 8, 9].map((month) => ({ month, year: 2026 })), { entryStore: {}, receiptStore: [], monthlyStore: { '5_9_2026': { a: { SUGAR: row({ open: 777.124, receipt: 944, sales: 1031.5, shortage: 9 }) } } } }).commMap.SUGAR;
+  check('a PV already made (July – September 2026) keeps its figures: CRS 5 Sugar 689.624, no shortage cell', Math.abs(sep.closing - 689.624) < 0.0005 && sep.shortage === undefined, JSON.stringify(sep));
+
   const mixed = agg(
     { '8_10_2026': { a: { BRA: row({ open: 100, sales: 40 }) } }, '8_11_2026': { a: { BRA: row({ open: 60, sales: 25 }) } } },
     { '8_2026-10-05': { a: { BRA: { sales: 40, amount: 0 } }, b: {} } },
