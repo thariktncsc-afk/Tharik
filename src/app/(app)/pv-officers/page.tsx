@@ -9,6 +9,9 @@
  * carry the day that shop was actually verified — so the group's date is a
  * default and every shop in the table can override it.
  *
+ * EACH QUARTER HAS ITS OWN LIST (office, 2026-12-30): the quarter is chosen at
+ * the top and only that quarter's officers are shown and changed.
+ *
  * ADMIN ONLY. Who verifies which shop, and on what date, is the office's
  * decision — a shop has no business editing the name that certifies its own
  * stock. The screen refuses non-admins here rather than only hiding the nav
@@ -25,9 +28,10 @@ import { useShops } from '@/lib/masters';
 import { appAlert } from '@/components/dialog';
 import DateField from '@/components/DateField';
 import {
-  dateFor, duplicateShops, emptyStore, groupOf, normalise, officerLabel,
-  unassignedShops, type PvOfficerStore,
+  dateFor, duplicateShops, editOfficers, groupOf, normalise, officerLabel, officersFor,
+  quarterKeyOf, unassignedShops, type PvOfficerStore,
 } from '@/lib/engine/pvOfficer';
+import { quarterByIndex, quarterIndexOf } from '@/lib/engine/pvPeriod';
 
 type ShopRec = { name: string };
 
@@ -36,7 +40,13 @@ export default function PvOfficersPage() {
   const isAdmin = user?.role === 'ADMIN';
   const shops: ShopRec[] = useShops();
   const raw = useStore<PvOfficerStore>('__pvOfficers');
-  const store = useMemo(() => normalise(raw), [raw]);
+  const now = new Date();
+  const curFY = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  const [fy, setFy] = useState(curFY);
+  const [qi, setQi] = useState(() => quarterIndexOf({ year: now.getFullYear(), month: now.getMonth() + 1 }));
+  const period = quarterByIndex(fy, qi);
+  const quarter = quarterKeyOf(period.months);
+  const store = useMemo(() => officersFor(normalise(raw), quarter), [raw, quarter]);
 
   const [groupId, setGroupId] = useState(store.groups[0]?.id ?? 'g1');
   const [name, setName] = useState('');
@@ -53,12 +63,11 @@ export default function PvOfficersPage() {
     setDesig(g?.designation ?? '');
     setDate(g?.pvDate ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupId, raw]);
+  }, [groupId, raw, quarter]);
 
   const write = (mutate: (s: PvOfficerStore) => void) => {
     crsData.update<PvOfficerStore>('__pvOfficers', (d) => {
-      const next = normalise(Object.keys(d ?? {}).length ? d : emptyStore());
-      mutate(next);
+      const next = editOfficers(normalise(d), quarter, mutate);
       next.updatedAt = new Date().toISOString();
       next.updatedBy = user?.username ?? '';
       Object.assign(d, next);
@@ -83,7 +92,7 @@ export default function PvOfficersPage() {
       // clerk had adjusted earlier.
       for (const id of g.crsIds) delete s.dates[String(id)];
     });
-    setSavedMsg(`Saved for ${group.label} — ${group.crsIds.length} shops`);
+    setSavedMsg(`Saved for ${group.label} — ${group.crsIds.length} shops, ${period.label}`);
     setTimeout(() => setSavedMsg(''), 4000);
   };
 
@@ -139,6 +148,39 @@ export default function PvOfficersPage() {
           CRS {unassigned.join(', ')} {unassigned.length === 1 ? 'belongs' : 'belong'} to no group — their PV statements print a blank officer line.
         </div>
       ) : null}
+
+      {/* ── Which quarter's PV ─────────────────────────────────────────────── */}
+      <div className="card mb-4">
+        <div className="card-body">
+          <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+            <div>
+              <label className="form-label">FINANCIAL YEAR</label>
+              <select value={fy} onChange={(e) => setFy(Number(e.target.value))} style={inp}>
+                {[curFY + 1, curFY, curFY - 1].filter((y) => y >= 2026).map((y) => (
+                  <option key={y} value={y}>
+                    {y}-{String(y + 1).slice(2)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="form-label">PV QUARTER</label>
+              <select value={qi} onChange={(e) => setQi(Number(e.target.value))} style={inp}>
+                {[0, 1, 2, 3].map((i) => (
+                  <option key={i} value={i}>
+                    {quarterByIndex(fy, i).label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div style={{ marginTop: 10, fontSize: 12, color: 'var(--muted)' }}>
+            {quarter
+              ? `These officers print on the ${period.label} PV only. Other quarters keep their own.`
+              : 'One list serves every PV up to September 2026 and the yearly PV. A change here changes the officer on those PVs.'}
+          </div>
+        </div>
+      </div>
 
       {/* ── Officer details for one group ─────────────────────────────────── */}
       <div className="card mb-4">

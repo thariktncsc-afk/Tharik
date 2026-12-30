@@ -75,5 +75,20 @@ check('a stored grouping wins over the shipped default', O.normalise({ groups: [
 check('garbage crsIds are dropped, not printed', O.normalise({ groups: [{ id: 'x', label: 'X', crsIds: [1, 'oops', null, 3] }], dates: {} }).groups[0].crsIds.join() === '1,3');
 check('a reshuffled group is detected as leaving shops out', O.unassignedShops(O.normalise({ groups: [{ id: 'x', label: 'X', crsIds: [1] }], dates: {} }), 5).join() === '2,3,4,5');
 
+console.log('each quarter has its own officers (office, 2026-12-30)');
+{
+  const Q = (y, ...ms) => ms.map((month) => ({ year: y, month }));
+  check('October – December 2026 has its own list', O.quarterKeyOf(Q(2026, 10, 11, 12)) === '2026-12' && O.quarterKeyOf(Q(2027, 1, 2, 3)) === '2027-03');
+  check('July – September 2026 and a yearly PV use the original list', O.quarterKeyOf(Q(2026, 7, 8, 9)) === null && O.quarterKeyOf(Array.from({ length: 12 }, (_, i) => ({ year: 2026, month: i + 1 }))) === null);
+  const before = O.normalise(JSON.parse(JSON.stringify(s)));
+  check('a quarter not keyed yet prints blank, never last quarter’s officer', O.resolveForStatement(O.officersFor(before, '2026-12'), 1).officer === '' && O.resolveForStatement(O.officersFor(before, '2026-12'), 3).date === '');
+  const after = O.editOfficers(before, '2026-12', (q) => { q.groups[0].officerName = 'New Officer'; q.groups[0].designation = 'Assistant'; });
+  check('the new officer prints on the new quarter', O.resolveForStatement(O.officersFor(after, '2026-12'), 1).officer === 'New Officer, Assistant');
+  check('…and every older PV is unchanged', [1, 2, 3, 4, 5, 7].every((id) => JSON.stringify(O.resolveForStatement(O.officersFor(after, null), id)) === JSON.stringify(O.resolveForStatement(before, id))));
+  const old = O.editOfficers(after, null, (q) => { q.groups[0].officerName = 'Older'; });
+  check('changing the original list leaves the quarter alone', O.resolveForStatement(O.officersFor(old, '2026-12'), 1).officer === 'New Officer, Assistant');
+  check('the quarters survive a round trip', JSON.stringify(O.normalise(JSON.parse(JSON.stringify(after))).quarters) === JSON.stringify(after.quarters));
+}
+
 console.log(failures === 0 ? '\nPV OFFICER OK' : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);

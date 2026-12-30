@@ -3726,6 +3726,21 @@ Office, 2026-10-06 (`verify:pv-quarter` §11).
   and 2. CRS 7 printed on one Legal page with both names. Its posts were
   then swapped in the roster, and after a change of shop the PV followed.
 
+### Each quarter's PV has its own officers
+
+Office, 2026-12-30 (`pvOfficer.ts`, `npm run verify:pv-officer`).
+- **The fault**: `__pvOfficers` held ONE list for every PV, so keying a new
+  quarter's order would have renamed the officer on PVs already made.
+- **Now** a quarter ending December 2026 or later keeps its officers and
+  dates under `quarters['2026-12']` (its last month). The original list still
+  serves every earlier PV and the yearly PV, unchanged. PV Officers has a
+  year and quarter choice; Reports picks the PV's own (`officersFor`).
+- A quarter not keyed yet has the same shop groups and a blank officer line,
+  never last quarter's name.
+- October – December 2026 was keyed from the office's order. Its visit dates
+  are blank (the order gives none). The order's AADS I / II are not CRS shops
+  and are not in the app.
+
 ### The PV's bag columns are carried bags, never kgs ÷ pack
 
 Office, 2026-10-06 (`pvQuarter.ts` `periodBags` / `pvPeriodBags`,

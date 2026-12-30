@@ -29,7 +29,7 @@ import { annualFor, annualOptions, monthName, quarterByIndex, quarterIndexOf, QU
 import { buildMonthlySheet, loadXlsx, monthlyFileName, type PvMonthData, type PvMonthRow } from '@/lib/engine/pvExcel';
 import { pvPeriodBags, pvPeriodGunny, quarterPvInputs, systemQuarterMonth, type QuarterResult } from '@/lib/engine/pvQuarter';
 import { pvCommMapWithCorrection, pvGunnyWithCorrection, pvNotesWithCorrection, pvPoliceOwnBags } from '@/lib/engine/pvCorrections';
-import { normalise as normalisePvOfficers, resolveForStatement, type PvOfficerStore } from '@/lib/engine/pvOfficer';
+import { normalise as normalisePvOfficers, officersFor, quarterKeyOf, resolveForStatement, type PvOfficerStore } from '@/lib/engine/pvOfficer';
 import ManualPvUpload from './ManualPvUpload';
 import OapStatement from './OapStatement';
 import { printArea, PRINT_AREA_CLASS } from '@/lib/printArea';
@@ -112,16 +112,6 @@ export default function ReportsPage() {
     }
   };
   const pvAreaRef = useRef<HTMLDivElement>(null);
-  /**
-   * Who verified this shop and on what day. Resolved from the group assignment
-   * (src/lib/engine/pvOfficer.ts) so it reaches every PV the same way —
-   * quarterly or annual, automatic or from uploaded files.
-   */
-  const pvOfficerStore = useMemo(() => normalisePvOfficers(rawPvOfficers), [rawPvOfficers]);
-  const pvOfficer = useMemo(
-    () => (crsVal ? resolveForStatement(pvOfficerStore, Number(crsVal)) : { officer: '', date: '' }),
-    [pvOfficerStore, crsVal],
-  );
   /**
    * The manual 3-month PV, once its months have chained without a problem
    * (pvQuarter.ts) — tagged with the shop and period it was generated for, so
@@ -217,6 +207,17 @@ export default function ReportsPage() {
     if (type === 'quarterly') return quarterByIndex(Number(fyVal), quarterIdx);
     return annualFor(Number(fyVal));
   }, [isPV, type, quarterIdx, fyVal]);
+  /**
+   * Who verified this shop and on what day. Resolved from the group assignment
+   * (src/lib/engine/pvOfficer.ts) so it reaches every PV the same way —
+   * quarterly or annual, automatic or from uploaded files. A quarter has its
+   * own officers, so a new order never renames the officer on an older PV.
+   */
+  const pvOfficerStore = useMemo(() => officersFor(normalisePvOfficers(rawPvOfficers), pvPeriod ? quarterKeyOf(pvPeriod.months) : null), [rawPvOfficers, pvPeriod]);
+  const pvOfficer = useMemo(
+    () => (crsVal ? resolveForStatement(pvOfficerStore, Number(crsVal)) : { officer: '', date: '' }),
+    [pvOfficerStore, crsVal],
+  );
 
   /** Which of the period's months have a published monthly record. */
   const pvCoverage = useMemo((): { have: YearMonth[]; missing: YearMonth[] } => {
