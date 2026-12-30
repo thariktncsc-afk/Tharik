@@ -683,6 +683,13 @@ reminded, naming the sections. **No migration, but ONE setup step** (below).
   real Android phone (sound, Silent Mode, lock screen), an iPhone, the pg_cron
   schedule, and the database writes of a real run.
 
+**A notification test ends where it began** (office, 2026-12-30;
+`PhoneReminders.tsx`, `lib/lastScreen.ts`). Turning on ends with a test alert.
+The page waits until the device has SHOWN it (the worker says so, by the test's
+own number), then goes back to the screen the person came from. Refused, blocked
+or not seen in 25 s: they stay, and are told why. Administrators have the same
+card on Reminder Agent → Settings, which stays put while settings are unsaved.
+
 ## The Opening → Closing chain runs in date order
 
 A saved day sheet stores its own Opening. **Only the start of the chain — a day
@@ -1038,7 +1045,8 @@ from `engine/entryDates.ts`:
 
 ### Last month's Closing is this month's Opening — for administrators too
 
-Office, 2026-10-01 (`npm run verify:carry-forward`). CRS 5 October 2026, an
+Office, 2026-10-01 (`npm run verify:admin-clear      the real save and clear routes: an administrator's clear asks nobody, staff still need approval, only changed records are written, with and without 0009; the notification test's way back
+npm run verify:carry-forward`). CRS 5 October 2026, an
 administrator on Monthly Entry: every Opening box 0.000 although September
 had closed. `rowFor` worked the carry out only for a shop user's LOCKED
 Opening; an administrator's box showed a typed or saved figure, and a month
@@ -1114,8 +1122,8 @@ it — do not add a formula anywhere else.
   changes nothing. `node tools/reconcile-stock-init.mjs [--write]` applies the
   rule to every shop (it fixed CRS 20, whose 18 Sep Initial Opening had been
   saved over with zeros while the record kept 18 Sep).
-- **An administrator's Clear on a saved day or month** goes through the clear
-  request — raised and approved at once (`ClearRequestDialog admin`) — so the
+- **An administrator's Clear on a saved day or month** is carried out by the
+  server at once (see "An administrator's clear asks nobody"), so the
   executor really removes it, rebuilds the chain and reconciles the record.
   "Just empty the form" keeps the old behaviour for retyping.
 - Seeded with `node tools/seed-stock-init.mjs --crs=7,19,30 --write` (the office
@@ -2925,6 +2933,19 @@ nothing else to clear. Neither touches receipts, other shops or other months'
 records; both then rebuild the chain after them, so the next day outside a
 cleared month re-opens from the last Closing before it. `verify:clear-execute`.
 
+### An administrator's clear asks nobody
+
+Office, 2026-12-30 (`clearRun.ts`, `npm run verify:admin-clear`).
+- **The fault**: the dialog raised a request and approved it in a second
+  call. In between it sat in the administrator's own approvals, with a notice
+  in their bell: 40 s and 176 s for CRS 27 that evening.
+- **Now** an administrator's POST to `/api/clear-requests` clears, decided from
+  the session. No request, no notice. The reason is optional. The tick shows
+  once the records are gone. The snapshot and the Activity Log are kept.
+- It fails → nothing removed, marked cancelled, never left waiting. If the shop
+  had asked for the same clear, that request is answered and the shop is told.
+- Shop staff are unchanged: a reason, then an administrator's approval.
+
 ## Live sync
 
 Open screens take other people's writes within about 4 s, without a refresh.
@@ -3055,6 +3076,25 @@ takes too long", every module, every user; `src/lib/statePatch.ts`).
 - `verify:stock-chain` had failed since 2026-10-07: one case still expected
   "nothing to carry" for a commodity the earlier sheet lacks. It now states
   that date's rule (0, plus what was received since).
+
+**The database stores only the changed records too** (office, 2026-12-30:
+"the tick is delayed"; `src/lib/stateStore.ts`, migration **0009**,
+`npm run verify:admin-clear`).
+- **Measured on live, 192 day-sheet saves**: 3.8 s typically, 7.5 s at the
+  slow end, 20 s at worst. The tick was never the delay: the 4 MB `entryStore`
+  row was rewritten whole, with a full copy in the history, on every save.
+- **`save_store_patch` (0009, RUN BY HAND)** lays the changed records over the
+  row under the same version check. On one machine: 510 ms → 91 ms, and the
+  history grows about a sixth as much. Until it is run, saves write the whole
+  row as before and the server log says so.
+- **`crs_state_audit` after 0009**: a patched save is kept as
+  `{"__patch": {"set", "del"}}`, with a whole copy every 50th version. To
+  rebuild a version, take the last whole copy and lay the patches over it.
+- **Reads** ask for versions first and fetch only rows this server has not
+  read at that version (`readStores`). So EVERY writer must bump `version`.
+  What it returns is shared between requests: never change it in place.
+- A save makes one read, not three, and the browser no longer turns the day
+  sheets to text twice per save.
 
 ## The save-success tick
 
@@ -4163,6 +4203,7 @@ of 22 shops' figures. Sheet names vary too (`CRS PAGE2`, `CRS PAGE2 `,
 - Run any new migration against the live database as an explicit step —
   `0004_payments.sql` included, or the Payments screen 503s and every download
   silently stays free
+- `0009_fast_saves.sql`: without it saves work but stay slow
 - `0005_notifications.sql`, then `0007_notification_dedupe.sql`, too. Unlike 0004 nothing breaks without it — every
   approval proceeds and notifications are silently skipped — which is exactly
   why it is easy to forget: the bell just stays at zero forever

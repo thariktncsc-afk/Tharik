@@ -706,13 +706,18 @@ export function clearRequestDraft(r: ClearLike, action: 'requested' | 'approved'
   };
 }
 
+/** An administrator cleared an entry themselves: no approval was asked of anyone. */
+export function adminClearDraft(r: ClearLike): ActivityDraft {
+  return { ...clearRequestDraft(r, 'approved'), action: 'cleared', summary: `Admin clear #${r.id} · ${r.scopeLabel} · ${r.reason}`.slice(0, 500) };
+}
+
 const CLEARED_MODULE: Record<string, string> = {
   entryStore: 'Daily Sales', inspectionStore: 'Inspection', meManualStore: 'Monthly Entry', salesCloseStore: 'Sales Close', receiptStore: 'Receipt',
   ...MONTH_STORE_MODULE,
 };
 
 /** What an approved clear removed, and what it re-carried — one row each. */
-export function clearedDrafts(r: ClearLike, cleared: { store: string; key: string }[], recalculated: string[]): ActivityDraft[] {
+export function clearedDrafts(r: ClearLike, cleared: { store: string; key: string }[], recalculated: string[], own = false): ActivityDraft[] {
   const out: ActivityDraft[] = [];
   const snap = r.snapshot ?? {};
   for (const c of cleared) {
@@ -724,13 +729,13 @@ export function clearedDrafts(r: ClearLike, cleared: { store: string; key: strin
     const changes = c.store === 'entryStore' ? dayChanges(before, undefined).changes : genericChanges(before, undefined);
     out.push({
       ...e, crsId: e.crsId ?? r.crsId, module: CLEARED_MODULE[c.store] ?? c.store, action: 'cleared', source: 'user', recordKey: c.key, relatedId: String(r.id),
-      summary: `Cleared on approval of request #${r.id} (requested by ${r.requestedBy})`, changes,
+      summary: own ? `Cleared by the administrator (#${r.id})` : `Cleared on approval of request #${r.id} (requested by ${r.requestedBy})`, changes,
     });
   }
   for (const key of recalculated) {
     out.push({
       ...entryOf(key), module: 'Daily Sales', action: 'recalculated', source: 'system', recordKey: key, relatedId: String(r.id),
-      summary: `Opening re-carried after clear request #${r.id}`, changes: [],
+      summary: own ? `Opening re-carried after admin clear #${r.id}` : `Opening re-carried after clear request #${r.id}`, changes: [],
     });
   }
   return out;

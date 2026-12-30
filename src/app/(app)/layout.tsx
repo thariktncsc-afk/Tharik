@@ -19,6 +19,7 @@ import NotificationBell from '@/components/NotificationBell';
 import MessagePopup from '@/components/MessagePopup';
 import PaymentReminderPopup from '@/components/PaymentReminderPopup';
 import DataGate from '@/components/DataGate';
+import { noteScreen } from '@/lib/lastScreen';
 import PhoneReminders from '@/components/PhoneReminders';
 import { inbox } from '@/lib/notify/client';
 
@@ -66,6 +67,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setToday(fmtDate(new Date()));
   }, []);
+
+  // So a finished step can take the person back to where they were (lib/lastScreen.ts).
+  useEffect(() => {
+    noteScreen(pathname + window.location.search);
+  }, [pathname]);
 
   useEffect(() => {
     if (status === 'signedOut') router.replace('/login');

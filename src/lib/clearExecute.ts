@@ -45,6 +45,8 @@ import { syncSheetReceipts, type ReceiptRow } from '@/lib/engine/receiptRollup';
 import { rebuildChain } from '@/lib/engine/rechain';
 import { packTypesFor } from '@/lib/engine/gunnyPack';
 import { refreshGunnyMonths, type GunnyRec } from '@/app/(app)/monthly-entry/lib';
+import { readStores, writeStore } from '@/lib/stateStore';
+import { diffStore } from '@/lib/statePatch';
 import { isProtectedStore, STORE_LABEL } from '@/lib/clearGuard';
 import type { StoredRequest } from '@/lib/clearStore';
 
@@ -95,11 +97,10 @@ export function monthDayKeys(
   return { entryStore: pick(stores.entryStore), inspectionStore: pick(stores.inspectionStore) };
 }
 
+/** The rows, shared with other requests (lib/stateStore.ts): read, never changed. */
 async function readAll(): Promise<Rows> {
-  const { data, error } = await supabaseAdmin().from('crs_state').select('store_key, data, version').eq('scope', 'global');
+  const { rows, error } = await readStores();
   if (error) throw new Error(error.message);
-  const rows: Rows = {};
-  for (const r of data ?? []) rows[r.store_key as string] = { data: r.data, version: Number(r.version) || 0 };
   return rows;
 }
 
@@ -269,17 +270,10 @@ async function applyPlan(next: Record<string, unknown>, rows: Rows, actor: strin
       if (error) throw new Error(`${store}: ${error.message}`);
       return 1;
     }
-    const { data, error } = await db
-      .from('crs_state')
-      .update({ data: value, version: version + 1, updated_at: new Date().toISOString(), updated_by: actor })
-      .eq('scope', 'global')
-      .eq('store_key', store)
-      .eq('version', version)
-      .select('version')
-      .maybeSingle();
+    const { version: landed, error } = await writeStore(store, value, version, actor, diffStore(rows[store]?.data, value));
     if (error) throw new Error(`${store}: ${error.message}`);
-    if (!data) throw new Error(`${store} changed while the clear was running — nothing was removed. Try again.`);
-    return Number(data.version);
+    if (!landed) throw new Error(`${store} changed while the clear was running — nothing was removed. Try again.`);
+    return landed;
   };
 
   try {
@@ -314,7 +308,9 @@ async function applyPlan(next: Record<string, unknown>, rows: Rows, actor: strin
  */
 export async function executeClear(req: StoredRequest, actor: string): Promise<{ cleared: ClearedRecord[]; recalculated: string[] }> {
   const rows = await readAll();
-  const { next, cleared, recalculated } = planClear(req, rows);
+  // Planned on a copy, so nothing the plan does can touch the shared rows, and
+  // what it changed is told exactly by comparing with them.
+  const { next, cleared, recalculated } = planClear(req, structuredClone(rows));
   if (!cleared.length) return { cleared: [], recalculated: [] };
   await applyPlan(next, rows, actor);
   return { cleared, recalculated };

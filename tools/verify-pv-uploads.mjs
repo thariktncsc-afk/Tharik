@@ -189,8 +189,8 @@ const save = (store, who, crsId, month, name, bytes, mode = 'add', replaceId = n
   check('the routes use that store, and tell the person a plain sentence (the detail goes to the server log)',
     /storagePvStore\(\)/.test(route) && /storagePvStore\(\)/.test(file) && /Unable to save the PDF\. Please try again\./.test(kit) && !/migration|0009|table/i.test(kit.split('const PLAIN')[1]));
   // Nothing else in the app reads crs_state outside scope 'global', so these records stay out of every store load.
-  const reads = ['src/app/api/state/route.ts', 'src/app/api/sync/route.ts', 'src/lib/clearExecute.ts', 'src/app/api/activity/route.ts'].map((f) => readFileSync(join(root, f), 'utf8'));
-  check("the app's own crs_state reads stay on scope global", reads.every((s) => /\.eq\('scope', 'global'\)/.test(s)));
+  const reads = ['src/lib/stateStore.ts', 'src/app/api/sync/route.ts', 'src/app/api/activity/route.ts'].map((f) => readFileSync(join(root, f), 'utf8'));
+  check("the app's own crs_state reads stay on scope global", reads.every((s) => /\.eq\('scope', 'global'\)/.test(s)) && (reads[0].match(/from\('crs_state'\)/g) ?? []).length === (reads[0].match(/\.eq\('scope', 'global'\)/g) ?? []).length);
 }
 
 console.log(failures ? `\n${failures} FAILED\n` : '\nall passed\n');
