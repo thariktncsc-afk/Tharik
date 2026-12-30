@@ -22,6 +22,12 @@ function tell(d, event) {
   }).catch(() => undefined);
 }
 
+/** The page waiting for its test alert is told it was shown (src/lib/reminders/phone.ts). */
+function testShown(d) {
+  if (!d || !d.testId) return Promise.resolve();
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((all) => all.forEach((c) => c.postMessage({ type: 'crs-test-shown', testId: d.testId })));
+}
+
 self.addEventListener('push', (e) => {
   let d = {};
   try {
@@ -41,7 +47,7 @@ self.addEventListener('push', (e) => {
         vibrate: [300, 150, 300],
         data: d,
       })
-      .then(() => tell(d, 'delivered')),
+      .then(() => Promise.all([tell(d, 'delivered'), testShown(d)])),
   );
 });
 

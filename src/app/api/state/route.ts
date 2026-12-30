@@ -25,8 +25,9 @@ import { receiptDateMoves } from '@/lib/engine/receiptDate';
 import { savedReceiptEdits } from '@/lib/engine/receiptEdit';
 import { applyStorePatch, isStorePatch, type StorePatch } from '@/lib/statePatch';
 import { recordActivity } from '@/lib/activityLog/server';
-import { STOCK_INIT_KEY, shopsTouchedBy } from '@/lib/engine/stockInit';
+import { readStockInit, reconcileStockInit, STOCK_INIT_KEY, shopsTouchedBy } from '@/lib/engine/stockInit';
 import { reconcileShops } from '@/lib/stockInitServer';
+import { readStores, writeStore } from '@/lib/stateStore';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -100,9 +101,8 @@ export async function GET(req: Request) {
     .map((k) => k.trim())
     .filter(Boolean)
     .slice(0, 50);
-  let query = supabaseAdmin().from('crs_state').select('store_key, data, version').eq('scope', 'global');
-  if (keys.length) query = query.in('store_key', keys);
-  const { data, error } = await query;
+  // Only what changed since this server last read it comes from the database (lib/stateStore.ts).
+  const { rows, error } = await readStores(keys.length ? keys : undefined);
 
   if (error) {
     console.error('[api/state] read failed:', error.code, error.message);
@@ -119,15 +119,15 @@ export async function GET(req: Request) {
 
   const stores: Record<string, unknown> = {};
   const versions: Record<string, number> = {};
-  for (const row of data ?? []) {
-    // The approval record is not shop state. It carries other shops' reasons,
-    // requester names and snapshots, and handing it to every signed-in client
-    // would leak all three; /api/clear-requests serves it, scoped to the
-    // caller. It is absent from ALLOWED_KEYS below for the matching reason —
-    // an approval a client could write would not be an approval.
-    if (row.store_key === CLEAR_STORE_KEY) continue;
-    stores[row.store_key] = row.data;
-    versions[row.store_key] = row.version;
+  // The approval record is not shop state and is never among these rows. It
+  // carries other shops' reasons, requester names and snapshots, and handing it
+  // to every signed-in client would leak all three; /api/clear-requests serves
+  // it, scoped to the caller. It is absent from ALLOWED_KEYS for the matching
+  // reason: an approval a client could write would not be an approval.
+  for (const [key, row] of Object.entries(rows)) {
+    if (key === CLEAR_STORE_KEY) continue;
+    stores[key] = row.data;
+    versions[key] = row.version;
   }
   // A commodity assigned to one shop is that shop's (engine/commodityScope.ts):
   // shop staff are sent the global rows and their own shop's, never another
@@ -164,23 +164,44 @@ export async function POST(req: Request) {
   // layer rebases and sends again). After this, `stores` holds the full store
   // and everything below — every guard, the write, the activity log — works
   // exactly as it did when the browser sent the whole store.
-  const preloaded: Record<string, { data: unknown; version: number }> = {};
-  const patches = Object.entries(body.patches ?? {}).filter(([k]) => ALLOWED_KEYS.has(k));
+  const patches = Object.entries(body.patches ?? {}).filter(([k]) => ALLOWED_KEYS.has(k)) as [string, StorePatch][];
+  if (patches.some(([k, p]) => !isStorePatch(p) || k in stores)) return NextResponse.json({ error: 'Malformed request.' }, { status: 400 });
+
+  // ── Everything this save needs to know, in ONE read ──────────────────────
+  // The rows a patch is laid over, what the guards judge against and what the
+  // activity log compares with. They were three reads, one after another.
+  const writing = [...new Set([...Object.keys(stores), ...patches.map(([k]) => k)])];
+  const protectedOnes = writing.filter(isProtectedStore);
+  const needed = new Set(writing.filter((k) => (ALLOWED_KEYS.has(k) && k !== '__counters') || isProtectedStore(k)));
+  if (protectedOnes.length) {
+    // The stock guard judges a keyed Receipt against the Receipt Register, and
+    // a save that changes only the day sheet does not carry the register with
+    // it — the client posts just the stores that changed. So it is read here
+    // whether or not it is being written.
+    // Whether a shop has used its one-time Initial Opening decides what its
+    // staff may save as an Opening (engine/stockInit.ts) — never sent by a
+    // client, always read here. Which shop each commodity belongs to:
+    // inspectScopeWrite, below.
+    if (writing.includes('entryStore') || writing.includes('meManualStore')) for (const k of ['receiptStore', STOCK_INIT_KEY, '__commodityMaster']) needed.add(k);
+    if (writing.includes('receiptStore')) needed.add('__commodityMaster');
+    // A day sheet's Opening may move to its carried balance (engine/rechain.ts),
+    // and the carry counts inspection on sheet-less days — so that is read too.
+    if (writing.includes('entryStore')) needed.add('inspectionStore');
+  }
+  const { rows: current, error: readError } = await readStores([...needed]);
+  if (readError) {
+    console.error('[api/state] read before save failed:', readError.code, readError.message);
+    return NextResponse.json({ error: 'Could not read state.' }, { status: 500 });
+  }
+
   if (patches.length) {
-    if (patches.some(([k, p]) => !isStorePatch(p) || k in stores)) return NextResponse.json({ error: 'Malformed request.' }, { status: 400 });
-    const { data: rows, error } = await db.from('crs_state').select('store_key, data, version').eq('scope', 'global').in('store_key', patches.map(([k]) => k));
-    if (error) return NextResponse.json({ error: 'Could not read state.' }, { status: 500 });
-    const byKey = new Map((rows ?? []).map((r) => [r.store_key as string, r]));
-    const stalePatches = patches.filter(([k]) => Number(byKey.get(k)?.version ?? 0) !== Number(versions[k] ?? 0) || !byKey.has(k)).map(([k]) => k);
+    const stalePatches = patches.filter(([k]) => !current[k] || current[k].version !== Number(versions[k] ?? 0)).map(([k]) => k);
     if (stalePatches.length) {
       return NextResponse.json({ error: 'Someone else saved these first.', conflicts: stalePatches, versions: {} }, { status: 409 });
     }
-    for (const [k, p] of patches) {
-      const row = byKey.get(k)!;
-      preloaded[k] = { data: row.data, version: Number(row.version) };
-      stores[k] = applyStorePatch(row.data, p as StorePatch);
-    }
+    for (const [k, p] of patches) stores[k] = applyStorePatch(current[k].data, p);
   }
+  const patchOf = new Map(patches);
   const savedVersions: Record<string, number> = {};
   const conflicts: string[] = [];
 
@@ -192,7 +213,7 @@ export async function POST(req: Request) {
   // Admins bypass: the point is a reviewed trail for shop staff.
   const isAdmin = session.role === 'ADMIN';
   /** What the database held for the stores read below — the guards judge against it, and the activity log records the difference. */
-  let stored: Record<string, unknown> = {};
+  const stored: Record<string, unknown> = Object.fromEntries(Object.entries(current).map(([k, r]) => [k, r.data]));
   const refuse = (module: string, crsId: number | null, reason: string) => recordActivity(session, [refusedDraft(module, crsId, reason)]);
 
   // The Commodity Master decides which commodities every shop's screens carry
@@ -206,39 +227,9 @@ export async function POST(req: Request) {
 
   const touched = Object.keys(stores).filter(isProtectedStore);
   if (touched.length) {
-    // The stock guard judges a keyed Receipt against the Receipt Register, and
-    // a save that changes only the day sheet does not carry the register with
-    // it — the client posts just the stores that changed. So it is read here
-    // whether or not it is being written.
-    const needsRegister = 'entryStore' in stores || 'meManualStore' in stores;
-    // A day sheet's Opening may move to its carried balance (engine/rechain.ts),
-    // and the carry counts inspection on sheet-less days — so that is read too.
-    // Whether a shop has used its one-time Initial Opening decides what its
-    // staff may save as an Opening (engine/stockInit.ts) — never sent by a
-    // client, always read here.
-    const alsoRead = [
-      ...(needsRegister ? ['receiptStore', STOCK_INIT_KEY] : []),
-      // Which shop each commodity belongs to (inspectScopeWrite, below).
-      ...(needsRegister || 'receiptStore' in stores ? ['__commodityMaster'] : []),
-      ...('entryStore' in stores ? ['inspectionStore'] : []),
-    ];
-    // A patched store was read a moment ago at the browser's version — not read twice.
-    const read = [...new Set([...touched, ...alsoRead])].filter((k) => !(k in preloaded));
-
-    const { data: fetched } = read.length
-      ? await db.from('crs_state').select('store_key, data, version').eq('scope', 'global').in('store_key', read)
-      : { data: [] as { store_key: string; data: unknown; version: number }[] };
-    const current = [...(fetched ?? []), ...Object.entries(preloaded).map(([store_key, r]) => ({ store_key, data: r.data, version: r.version }))];
-
-    stored = {};
-    const stale: string[] = [];
-    for (const row of current ?? []) {
-      const key = row.store_key as string;
-      stored[key] = row.data;
-      // Only what is actually being written can be stale. receiptStore is
-      // often read here without being sent, and carries no version to compare.
-      if (key in stores && Number(versions[key] ?? 0) !== Number(row.version)) stale.push(key);
-    }
+    // Only what is actually being written can be stale. receiptStore is
+    // often read here without being sent, and carries no version to compare.
+    const stale = touched.filter((k) => current[k] && Number(versions[k] ?? 0) !== current[k].version);
 
     if (!isAdmin) {
       // ── Clear/delete guard ────────────────────────────────────────────────
@@ -356,17 +347,6 @@ export async function POST(req: Request) {
     }
   }
 
-  // The activity log compares what was stored with what is written. Protected
-  // stores were read for the guards above; a master being written is read now,
-  // before it is overwritten.
-  for (const [k, r] of Object.entries(preloaded)) if (!(k in stored)) stored = { ...stored, [k]: r.data };
-  const unread = Object.keys(stores).filter((k) => ALLOWED_KEYS.has(k) && !(k in stored) && k !== '__counters');
-  if (unread.length) {
-    const { data: prior } = await db.from('crs_state').select('store_key, data').eq('scope', 'global').in('store_key', unread);
-    stored = { ...stored };
-    for (const row of prior ?? []) stored[row.store_key as string] = row.data;
-  }
-
   // Each store is its own row with its own version check, so they are written
   // side by side rather than one round trip after another — a Daily save
   // sends three or four. Every row still lands only at the version the client
@@ -389,23 +369,11 @@ export async function POST(req: Request) {
       return;
     }
 
-    // Existing row: the update only matches while the version is untouched.
-    const attempt = () =>
-      db
-        .from('crs_state')
-        .update({
-          data: value,
-          version: expected + 1,
-          updated_at: new Date().toISOString(),
-          updated_by: session.username,
-        })
-        .eq('scope', 'global')
-        .eq('store_key', key)
-        .eq('version', expected)
-        .select('version')
-        .maybeSingle();
+    // Existing row: the write only lands while the version is untouched, and
+    // only the changed records are sent when they are known (lib/stateStore.ts).
+    const attempt = () => writeStore(key, value, expected, session.username, patchOf.get(key));
 
-    let { data, error } = await attempt();
+    let { version, error } = await attempt();
     // An ERROR is not a conflict: the database (or the way to it) failed this
     // one write while the stores beside it landed. The day sheets are the
     // largest row by far and so the likeliest to fail, which left a receipt
@@ -418,12 +386,12 @@ export async function POST(req: Request) {
       if (!error) break;
       console.error('[api/state] write failed, trying again:', key, error.code, error.message);
       await new Promise((r) => setTimeout(r, wait));
-      ({ data, error } = await attempt());
+      ({ version, error } = await attempt());
     }
     if (error) console.error('[api/state] write failed:', key, error.code, error.message);
 
-    if (error || !data) conflicts.push(key);
-    else savedVersions[key] = data.version;
+    if (error || !version) conflicts.push(key);
+    else savedVersions[key] = version;
   };
   await Promise.all(Object.entries(stores).filter(([key]) => ALLOWED_KEYS.has(key)).map(([key, value]) => writeOne(key, value)));
 
@@ -446,8 +414,10 @@ export async function POST(req: Request) {
   // the write, so a refused or conflicting save never changes it.
   if ('entryStore' in landed) {
     const shops = shopsTouchedBy(stored.entryStore, landed.entryStore);
-    // Handed the day sheets just written, so it does not read 2.7 MB again.
-    if (shops.length) await reconcileShops(shops, session.username, landed.entryStore);
+    // Worked out from what was read above; the database is asked only when the
+    // record really moves (a shop's first day, or its only stock removed).
+    const moves = shops.length && reconcileStockInit(readStockInit(stored[STOCK_INIT_KEY]), landed.entryStore, shops, session.username, '').changes.length;
+    if (moves) await reconcileShops(shops, session.username, landed.entryStore);
   }
 
   if (conflicts.length) {

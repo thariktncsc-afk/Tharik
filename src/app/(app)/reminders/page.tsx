@@ -8,6 +8,7 @@
  */
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import PhoneReminders from '@/components/PhoneReminders';
 import DateField from '@/components/DateField';
 import { appAlert, appConfirm } from '@/components/dialog';
 import { useAuth } from '@/lib/authClient';
@@ -154,6 +155,7 @@ export default function RemindersPage() {
             ))}
           </div>
 
+          {tab === 'settings' ? <PhoneReminders variant="card" admin stay={dirty} /> : null}
           {tab === 'settings' ? (
             <div style={{ display: 'grid', gap: 14 }}>
               <div className="card" style={{ padding: 16 }}>

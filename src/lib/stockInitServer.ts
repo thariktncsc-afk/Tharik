@@ -13,6 +13,7 @@
  * and the next write to the same shop reconciles it again.
  */
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { readStores } from '@/lib/stateStore';
 import { readStockInit, reconcileStockInit, STOCK_INIT_KEY, type StockInit, type StockInitChange } from '@/lib/engine/stockInit';
 
 export async function loadStockInit(): Promise<StockInit> {
@@ -31,10 +32,10 @@ export async function reconcileShops(shops: number[], by: string, written?: unkn
   for (let round = 0; round < 4; round++) {
     try {
       const useWritten = round === 0 && written && typeof written === 'object';
-      const { data: rows, error } = await db.from('crs_state').select('store_key, data, version').eq('scope', 'global').in('store_key', useWritten ? [STOCK_INIT_KEY] : [STOCK_INIT_KEY, 'entryStore']);
+      const { rows, error } = await readStores(useWritten ? [STOCK_INIT_KEY] : [STOCK_INIT_KEY, 'entryStore']);
       if (error) throw error;
-      const initRow = rows?.find((r) => r.store_key === STOCK_INIT_KEY);
-      const entry = (useWritten ? written : rows?.find((r) => r.store_key === 'entryStore')?.data) ?? {};
+      const initRow = rows[STOCK_INIT_KEY];
+      const entry = (useWritten ? written : rows.entryStore?.data) ?? {};
       const { next, changes } = reconcileStockInit(readStockInit(initRow?.data), entry, shops, by, new Date().toISOString());
       if (!changes.length) return [];
 

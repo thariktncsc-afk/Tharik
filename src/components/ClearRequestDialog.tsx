@@ -11,16 +11,20 @@
  * This dialog is courtesy, not security — /api/state refuses the write either
  * way. It exists so the refusal arrives before the user retypes a day's work.
  *
- * AN ADMINISTRATOR (`admin`) clears through the very same request: raised and
- * approved in one step, so the saved figures are really removed by the clear
- * executor (clearExecute.ts) — snapshot, chain rebuild, the shop's "started"
- * record recalculated, activity log and all — rather than a form emptied and
- * saved over them, which leaves a sheet of zeros behind that still counts as
- * the shop's first day. "Just empty the form" is there for retyping.
+ * AN ADMINISTRATOR (`admin`) confirms here and the clear is done at once, by
+ * the server (POST /api/clear-requests): no request, no approval, no notice to
+ * themselves (office, 2026-12-30; it used to raise a request and approve it in
+ * a second step, and waited in their own approvals in between). The same clear
+ * executor (clearExecute.ts) removes the figures — snapshot, chain rebuild, the
+ * shop's "started" record recalculated, activity log and all — rather than a
+ * form emptied and saved over them, which leaves a sheet of zeros behind that
+ * still counts as the shop's first day. "Just empty the form" is there for retyping.
  */
 import { useEffect, useState } from 'react';
 import { crsData, useLiveRevision } from '@/lib/dataStore';
-import { decideRequest, findLatest, listRequests, requestClear, type ClearRequest, type ClearScope } from '@/lib/clearClient';
+import { findLatest, listRequests, requestClear, type ClearRequest, type ClearScope } from '@/lib/clearClient';
+import { saveSuccess } from '@/components/SaveSuccess';
+import { entryCleared } from '@/lib/saveSuccess';
 import { dmy, dmyTime } from '@/lib/dateFormat';
 
 const overlay: React.CSSProperties = {
@@ -76,10 +80,12 @@ export default function ClearRequestDialog({
   const [sent, setSent] = useState<ClearRequest | null>(null);
   /** The request this dialog has seen open — the one to follow to its end. */
   const [watching, setWatching] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!admin);
   const clearsRev = useLiveRevision('clears');
 
   useEffect(() => {
+    // An administrator asks nobody, so there is no request to look for.
+    if (admin) return;
     let alive = true;
     listRequests()
       .then((rs) => {
@@ -94,21 +100,22 @@ export default function ClearRequestDialog({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope.storeKeys.join('|'), clearsRev]);
+  }, [scope.storeKeys.join('|'), clearsRev, admin]);
 
   const submit = async () => {
     setBusy(true);
     setErr('');
     try {
       const req = await requestClear(scope, reason);
-      setWatching(req.id);
       if (admin) {
-        // Raised and approved by the same administrator: the clear runs now.
-        const done = await decideRequest(req.id, 'approve', `Cleared directly by the administrator: ${reason.trim()}`);
-        setSent(done);
-        setExisting(done);
+        // The server answers only once the records are gone.
+        void crsData.load();
+        onApprovedClear?.();
+        onClose();
+        saveSuccess(entryCleared(req.id, scope.crsId, scope.scopeLabel));
         return;
       }
+      setWatching(req.id);
       setSent(req);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -117,8 +124,10 @@ export default function ClearRequestDialog({
     }
   };
 
+  const ready = !busy && (admin || reason.trim().length >= 5);
+
   const card = (children: React.ReactNode, tone: string) => (
-    <div style={overlay} onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div style={overlay} onClick={(e) => e.target === e.currentTarget && !(admin && busy) && onClose()}>
       <div style={{ background: '#fff', borderRadius: 16, width: '100%', maxWidth: 520, boxShadow: '0 20px 60px rgba(0,0,0,.3)', overflow: 'hidden' }}>
         <div style={{ background: tone, padding: '16px 20px', color: '#fff' }}>
           <div style={{ fontWeight: 800, fontSize: 16 }}>{admin ? '🗑 Clear saved entry' : '🔒 Admin approval required'}</div>
@@ -150,7 +159,7 @@ export default function ClearRequestDialog({
     return card(
       <>
         <div style={{ fontSize: 13, color: '#334155', lineHeight: 1.6 }}>
-          {admin ? 'The saved data has been' : 'The administrator approved this request and'} <strong>{admin ? 'cleared' : 'the data has been cleared'}</strong>
+          The administrator approved this request and <strong>the data has been cleared</strong>
           {followed.decidedBy ? ` (${followed.decidedBy})` : ''}. There is nothing left to remove — this {scope.scopeKind === 'month' ? 'month' : 'day'} is ready to be keyed again.
         </div>
         {followed.clearedRecords?.length ? (
@@ -214,12 +223,12 @@ export default function ClearRequestDialog({
     <>
       <div style={{ fontSize: 13, color: '#334155', lineHeight: 1.6 }}>
         {admin
-          ? 'This entry contains saved data. Clearing it removes the saved figures from the database, recalculates later days, and — if it held the shop’s only stock — lets the shop enter its Initial Opening Balance again. It is recorded as an approved clear.'
+          ? 'This entry contains saved data. Clearing it removes the saved figures from the database, recalculates later days, and — if it held the shop’s only stock — lets the shop enter its Initial Opening Balance again. It cannot be undone here, and is recorded in the Activity Log.'
           : 'This entry already contains saved data. Admin approval is required to clear or reset this entry.'}
       </div>
       {scopeNote(scope) ? (
         <div style={{ marginTop: 10, background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#92400E', lineHeight: 1.5 }}>
-          {scopeNote(scope)}
+          {admin ? scopeNote(scope).replace(/^Approving clears/, 'This clears') : scopeNote(scope)}
         </div>
       ) : null}
       {existing?.status === 'rejected' ? (
@@ -229,7 +238,7 @@ export default function ClearRequestDialog({
         </div>
       ) : null}
       <label style={{ display: 'block', marginTop: 14, fontSize: 12, fontWeight: 700, color: '#475569' }}>
-        Reason for clearing <span style={{ color: '#DC2626' }}>*</span>
+        Reason for clearing {admin ? <span style={{ fontWeight: 400 }}>(optional)</span> : <span style={{ color: '#DC2626' }}>*</span>}
       </label>
       <textarea
         value={reason}
@@ -256,12 +265,12 @@ export default function ClearRequestDialog({
         ) : null}
         <button
           type="button"
-          disabled={busy || reason.trim().length < 5}
+          disabled={!ready}
           onClick={() => void submit()}
           style={{
-            background: busy || reason.trim().length < 5 ? '#94A3B8' : 'linear-gradient(135deg,#B45309,#F59E0B)',
+            background: !ready ? '#94A3B8' : 'linear-gradient(135deg,#B45309,#F59E0B)',
             color: '#fff', border: 'none', borderRadius: 10, padding: '10px 20px', fontSize: 13, fontWeight: 700,
-            cursor: busy || reason.trim().length < 5 ? 'not-allowed' : 'pointer',
+            cursor: !ready ? 'not-allowed' : 'pointer',
           }}
         >
           {busy ? (admin ? 'Clearing…' : 'Sending…') : admin ? 'Clear saved data' : 'Request Admin Approval'}

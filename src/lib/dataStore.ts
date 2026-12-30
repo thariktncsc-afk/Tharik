@@ -95,6 +95,7 @@ export const NO_CONNECTION =
   'Could not reach the server — the internet connection dropped. Your figures are still on this screen and are sent again automatically; press Save once the connection is back.';
 
 type Fetched = { stores: Record<string, unknown>; versions: Record<string, number> };
+type Changed = { stores: Record<string, unknown>; versions: Record<string, number>; jsons: Record<string, string> };
 type EditHints = Record<string, Record<string, 'edited' | 'closed'>>;
 
 class CrsDataStore {
@@ -280,18 +281,22 @@ class CrsDataStore {
   }
 
   // ── Save ──────────────────────────────────────────────────────────────────
-  private collectChanged() {
+  private collectChanged(): Changed | null {
     const stores: Record<string, unknown> = {};
     const versions: Record<string, number> = {};
+    /** What the server will hold once this lands — kept, not worked out a second time (4 MB of day sheets). */
+    const jsons: Record<string, string> = {};
     let any = false;
     for (const key of Object.keys(this.stores) as StoreKey[]) {
       const json = JSON.stringify(this.stores[key]);
       if (json === undefined || json === this.serverJson[key]) continue;
-      stores[key] = JSON.parse(json);
+      // As it stands now: the request is put together before anything can change it.
+      stores[key] = this.stores[key];
       versions[key] = this.versions[key] ?? 0;
+      jsons[key] = json;
       any = true;
     }
-    return any ? { stores, versions } : null;
+    return any ? { stores, versions, jsons } : null;
   }
 
   /**
@@ -313,8 +318,10 @@ class CrsDataStore {
     for (let i = 0; i < FLUSH_TRIES; i++) {
       if (this.status !== 'ready') return false;
       if (!this.saving) {
-        if (!this.collectChanged()) return !this.lastError;
-        return await this.save();
+        // The save itself looks for changes; nothing sent means nothing was left to send.
+        const run = this.save();
+        if (!this.saving) return !this.lastError;
+        return await run;
       }
       // A save is already carrying (some of) these records: wait for its
       // answer — no fixed delay — then ask again.
@@ -333,12 +340,12 @@ class CrsDataStore {
    * be sent whole. `payload` itself is unchanged: on success it is still what
    * this browser records as the server's copy.
    */
-  private wire(payload: { stores: Record<string, unknown>; versions: Record<string, number> }, hints: Record<string, unknown>) {
+  private wire(payload: Changed, hints: Record<string, unknown>) {
     const stores: Record<string, unknown> = {};
     const patches: Record<string, StorePatch> = {};
     for (const [key, value] of Object.entries(payload.stores)) {
       const base = this.serverJson[key as StoreKey];
-      const patch = base && base.length >= PATCH_MIN_CHARS && payload.versions[key] ? diffStore(JSON.parse(base), value) : null;
+      const patch = base && base.length >= PATCH_MIN_CHARS && payload.versions[key] ? diffStore(this.getSaved(key as StoreKey), value) : null;
       if (patch) patches[key] = patch;
       else stores[key] = value;
     }
@@ -383,23 +390,24 @@ class CrsDataStore {
 
   save(opts?: { keepalive?: boolean }): Promise<boolean> {
     if (this.status !== 'ready' || this.saving) return Promise.resolve(false);
-    if (!this.collectChanged()) return Promise.resolve(false);
+    const changed = this.collectChanged();
+    if (!changed) return Promise.resolve(false);
     // Marked in flight synchronously, so a second press in the same instant
     // waits on this save instead of sending the same records again.
     this.saving = true;
-    const run = this.send(opts);
+    const run = this.send(changed, opts);
     this.inFlight = run;
     return run;
   }
 
-  private async send(opts?: { keepalive?: boolean }): Promise<boolean> {
+  private async send(first: Changed, opts?: { keepalive?: boolean }): Promise<boolean> {
     // Taken now so a record marked while this save is in flight rides the next one.
     const hints = this.edits;
     this.edits = {};
     let sent = false;
     try {
       for (let round = 0; round < REBASE_ROUNDS; round++) {
-        const payload = this.collectChanged();
+        const payload = round ? this.collectChanged() : first;
         // Nothing left to send after a rebase: somebody saved the same thing.
         // What this screen holds IS stored, so an earlier failure's message
         // no longer applies (it used to survive and be shown by the next Save
@@ -426,7 +434,7 @@ class CrsDataStore {
           const landed = (res?.versions ?? {}) as Record<string, number>;
           for (const key of Object.keys(landed) as StoreKey[]) {
             this.versions[key] = landed[key];
-            this.serverJson[key] = JSON.stringify(payload.stores[key]);
+            this.serverJson[key] = payload.jsons[key];
           }
           const conflicts = (Array.isArray(res?.conflicts) ? (res.conflicts as string[]) : Object.keys(payload.stores)).filter((k) => !(k in landed));
           if (conflicts.length) {
@@ -468,7 +476,7 @@ class CrsDataStore {
         const vs = (res?.versions ?? {}) as Record<string, number>;
         for (const key of Object.keys(payload.stores) as StoreKey[]) {
           if (vs[key] !== undefined) this.versions[key] = vs[key];
-          this.serverJson[key] = JSON.stringify(payload.stores[key]);
+          this.serverJson[key] = payload.jsons[key];
         }
         this.lastError = '';
         sent = true;

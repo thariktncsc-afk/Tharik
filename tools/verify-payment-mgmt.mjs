@@ -776,8 +776,8 @@ const SECRET_REMARK = 'internal note: shop argued at counter';
   check('an upload says its size before it is read: over 4 MB answers 413', /content-length/.test(up) && /status: 413/.test(up));
   const pkg = read('package.json');
   check('package.json: verify:payment-mgmt, right after verify:payment-gate', /"verify:payment-gate": "node tools\/verify-payment-gate\.mjs",\s*\n\s*"verify:payment-mgmt": "node tools\/verify-payment-mgmt\.mjs"/.test(pkg));
-  const reads = ['src/app/api/state/route.ts', 'src/app/api/sync/route.ts', 'src/lib/clearExecute.ts', 'src/app/api/activity/route.ts'].map(read);
-  check("the app's own crs_state reads stay on scope global (these records never reach /api/state)", reads.every((s) => /\.eq\('scope', 'global'\)/.test(s)));
+  const reads = ['src/lib/stateStore.ts', 'src/app/api/sync/route.ts', 'src/app/api/activity/route.ts'].map(read);
+  check("the app's own crs_state reads stay on scope global (these records never reach /api/state)", reads.every((s) => /\.eq\('scope', 'global'\)/.test(s)) && (reads[0].match(/from\('crs_state'\)/g) ?? []).length === (reads[0].match(/\.eq\('scope', 'global'\)/g) ?? []).length);
 }
 
 console.log(failures ? `\n${failures} FAILED\n` : '\nall passed\n');

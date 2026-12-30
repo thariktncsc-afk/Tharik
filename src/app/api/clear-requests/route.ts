@@ -2,24 +2,32 @@
  * Clear/delete approval requests.
  *
  * GET  — an admin sees every request; a shop user sees only its own.
- * POST — a shop user asks for permission to clear an entry. The snapshot of
+ * POST — a shop user asks for permission to clear an entry. AN ADMINISTRATOR'S
+ *        POST CLEARS IT (office, 2026-12-30): there is nobody to ask, so no
+ *        approval is raised and nobody is notified. The snapshot of
  *        what is about to be destroyed is taken HERE, from the database, not
  *        from the request body: the whole point is a record of what was there,
  *        and a client that wants the data gone is not the right witness.
  */
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { supabaseAdmin, supabaseConfigured } from '@/lib/supabaseAdmin';
+import { supabaseConfigured } from '@/lib/supabaseAdmin';
 import { SESSION_COOKIE, decodeSession } from '@/lib/session';
 import { crsOfKey, isProtectedStore, periodOfKey, STORE_LABEL } from '@/lib/clearGuard';
 import { mutateClearDb, readClearDb, type StoredRequest } from '@/lib/clearStore';
 import { onClearRequested } from '@/lib/notify/approvals';
 import { monthDayKeys } from '@/lib/clearExecute';
+import { runClaimed } from '@/lib/clearRun';
+import { readStores } from '@/lib/stateStore';
 import { clearRequestDraft } from '@/lib/activityLog/core';
 import { recordActivity } from '@/lib/activityLog/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+/** A clear still `clearing` after this long was cut off; an administrator may run it again. */
+const CUT_OFF_MS = 90_000;
 
 async function session() {
   const jar = await cookies();
@@ -68,8 +76,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'You may only request a clear for your own shop.' }, { status: 403 });
   }
 
-  const reason = String(body.reason ?? '').trim();
-  if (reason.length < 5) return NextResponse.json({ error: 'Please give a reason for clearing this entry.' }, { status: 400 });
+  // Decided from the session, never from the request.
+  const isAdmin = s.role === 'ADMIN';
+  const reason = String(body.reason ?? '').trim() || (isAdmin ? 'Cleared by the administrator' : '');
+  if (!isAdmin && reason.length < 5) return NextResponse.json({ error: 'Please give a reason for clearing this entry.' }, { status: 400 });
 
   const storeKeys = [...new Set((body.storeKeys ?? []).map(String).filter(Boolean))];
   if (!storeKeys.length) return NextResponse.json({ error: 'Nothing was selected to clear.' }, { status: 400 });
@@ -79,13 +89,14 @@ export async function POST(req: Request) {
 
   // Snapshot what is actually stored for those keys, and note which modules
   // they belong to, so the admin sees the real figures rather than a claim.
-  const { data: rows, error: readErr } = await supabaseAdmin().from('crs_state').select('store_key, data').eq('scope', 'global');
+  const { rows: stored, error: readErr } = await readStores();
   if (readErr) return NextResponse.json({ error: 'Could not read the current data.' }, { status: 500 });
+  const rows = Object.entries(stored).map(([store_key, r]) => ({ store_key, data: r.data }));
 
   // A month clear takes the month's Daily Sales sheets and their inspection
   // with it (clearExecute.ts), so the snapshot — the administrator's record of
   // what is about to go — holds those days too.
-  const dataOf = (store: string) => (rows ?? []).find((r) => r.store_key === store)?.data;
+  const dataOf = (store: string) => rows.find((r) => r.store_key === store)?.data;
   const alsoGoing: Record<string, string[]> = { entryStore: [], inspectionStore: [] };
   for (const k of storeKeys) {
     const mo = /^(\d+)_(\d{1,2})_(\d{4})$/.exec(k);
@@ -97,8 +108,8 @@ export async function POST(req: Request) {
 
   const snapshot: Record<string, unknown> = {};
   const modules = new Set<string>();
-  for (const row of rows ?? []) {
-    const store = row.store_key as string;
+  for (const row of rows) {
+    const store = row.store_key;
     if (!isProtectedStore(store)) continue;
     const data = row.data;
     if (store === 'receiptStore') {
@@ -135,6 +146,15 @@ export async function POST(req: Request) {
       const open = db.requests.find(
         (r) => r.crsId === crsId && (r.status === 'pending' || r.status === 'clearing') && [...r.storeKeys].sort().join('|') === want,
       );
+      const at = new Date().toISOString();
+      if (open && isAdmin && !(open.status === 'clearing' && Date.now() - Date.parse(open.decidedAt ?? open.createdAt) < CUT_OFF_MS)) {
+        // The shop had asked for this same clear: the administrator clearing
+        // it answers that request, so it does not stay waiting.
+        const own = open.requestedRole === 'ADMIN';
+        Object.assign(open, { status: 'clearing', decidedBy: s.username, decidedAt: at, decisionNote: reason, lastError: null });
+        db.events.push({ requestId: open.id, event: 'approved', actor: s.username, actorRole: s.role, at, detail: `Cleared directly by ${s.username}` });
+        return { duplicate: false as const, own, request: { ...open } };
+      }
       if (open) return { duplicate: true as const, request: open };
 
       const rec: StoredRequest = {
@@ -150,10 +170,10 @@ export async function POST(req: Request) {
         requestedRole: s.role,
         reason: reason.slice(0, 2000),
         snapshot,
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-        decidedBy: null,
-        decidedAt: null,
+        status: isAdmin ? 'clearing' : 'pending',
+        createdAt: at,
+        decidedBy: isAdmin ? s.username : null,
+        decidedAt: isAdmin ? at : null,
         decisionNote: null,
         clearedAt: null,
         clearedRecords: [],
@@ -162,18 +182,19 @@ export async function POST(req: Request) {
       db.requests.push(rec);
       db.events.push({
         requestId: rec.id,
-        event: 'requested',
+        event: isAdmin ? 'admin-clear' : 'requested',
         actor: s.username,
         actorRole: s.role,
         at: rec.createdAt,
         detail: `${[...modules].join(', ')} — ${scopeLabel}: ${reason}`.slice(0, 2000),
       });
-      return { duplicate: false as const, request: rec };
+      return { duplicate: false as const, own: isAdmin, request: rec };
     });
 
     if (created.duplicate) {
-      return NextResponse.json({ error: 'A request for this entry is already waiting for the administrator.', request: created.request }, { status: 409 });
+      return NextResponse.json({ error: isAdmin ? 'This entry is already being cleared. Please wait a moment.' : 'A request for this entry is already waiting for the administrator.', request: created.request }, { status: 409 });
     }
+    if (isAdmin) return await runClaimed(created.request, s, reason, created.own);
     // A duplicate returned above never reaches here, so the administrators are
     // told once per request, not once per click.
     await onClearRequested(created.request, s);

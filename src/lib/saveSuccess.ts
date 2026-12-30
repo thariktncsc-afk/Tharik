@@ -103,6 +103,15 @@ export function remittanceSaved(crsId: number | string, salesDate: string, ref =
   };
 }
 
+/** An administrator's clear, once the records are gone. `id` is the clear's own number. */
+export function entryCleared(id: number, crsId: number | string, scopeLabel: string): SaveSuccessRequest {
+  return {
+    title: 'Entry Cleared Successfully',
+    detail: `CRS ${crsId}, ${scopeLabel} has been cleared.`,
+    key: `cleared:${id}`,
+  };
+}
+
 /** A receipt written to the Receipt Register. */
 /** An administrator moved a saved receipt to another date (engine/receiptDate.ts). */
 export function receiptDateChanged(receiptId: number, receiptNo: string, from: string, to: string): SaveSuccessRequest {
