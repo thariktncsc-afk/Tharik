@@ -16,6 +16,13 @@
  * without a migration. The shipped grouping below is only the seed: once a row
  * exists, the stored groups win, so an admin reshuffling shops is never
  * overwritten by a later change to this file.
+ *
+ * EVERY QUARTER HAS ITS OWN OFFICERS (office, 2026-12-30). The office issues a
+ * new order each quarter, and there used to be one list for every PV, so
+ * keying the new names changed the officer on PVs already made. From
+ * October – December 2026 a quarter's officers and dates are kept under
+ * `quarters['2026-12']` (the quarter's last month). The original list stands
+ * for every PV before that, and for the yearly PV, exactly as it was.
  */
 
 export type PvGroup = {
@@ -35,7 +42,20 @@ export type PvOfficerStore = {
   dates: Record<string, string>;
   updatedAt?: string;
   updatedBy?: string;
+  /** Officers and dates of one quarter, keyed by its last month (`quarterKeyOf`). */
+  quarters?: Record<string, { groups: PvGroup[]; dates: Record<string, string> }>;
 };
+
+/** The first quarter that keeps its own officers; earlier PVs use the original list. */
+export const PV_OFFICERS_BY_QUARTER_FROM = '2026-12';
+
+/** '2026-12' for October – December 2026; null for a yearly PV or a quarter before the rule. */
+export function quarterKeyOf(months: readonly { year: number; month: number }[]): string | null {
+  if (months.length !== 3) return null;
+  const last = months[2];
+  const key = `${last.year}-${String(last.month).padStart(2, '0')}`;
+  return key >= PV_OFFICERS_BY_QUARTER_FROM ? key : null;
+}
 
 /**
  * The Madurai region's standing grouping. Six officers, thirty shops, every
@@ -73,7 +93,33 @@ export function normalise(raw: unknown): PvOfficerStore {
     : emptyStore().groups;
   const dates: Record<string, string> = {};
   for (const [k, v] of Object.entries(o.dates ?? {})) if (v) dates[String(k)] = String(v);
-  return { groups, dates, updatedAt: o.updatedAt, updatedBy: o.updatedBy };
+  const quarters: NonNullable<PvOfficerStore['quarters']> = {};
+  for (const [k, q] of Object.entries(o.quarters ?? {})) {
+    if (!/^\d{4}-\d{2}$/.test(k) || !q || typeof q !== 'object') continue;
+    const one = normalise({ groups: q.groups, dates: q.dates });
+    quarters[k] = { groups: one.groups, dates: one.dates };
+  }
+  return { groups, dates, updatedAt: o.updatedAt, updatedBy: o.updatedBy, ...(Object.keys(quarters).length ? { quarters } : {}) };
+}
+
+/**
+ * The officers of one PV. A quarter nobody has keyed yet has the same shop
+ * groups and NO names: last quarter's officer must never print on it.
+ */
+export function officersFor(store: PvOfficerStore, quarter: string | null): PvOfficerStore {
+  if (!quarter) return store;
+  const q = store.quarters?.[quarter];
+  if (q) return { groups: q.groups, dates: q.dates };
+  return { groups: store.groups.map((g) => ({ ...g, crsIds: [...g.crsIds], officerName: '', designation: '', pvDate: '' })), dates: {} };
+}
+
+/** Change one quarter's officers (or the original list, for null) and nothing else. */
+export function editOfficers(store: PvOfficerStore, quarter: string | null, mutate: (s: PvOfficerStore) => void): PvOfficerStore {
+  const next = normalise(JSON.parse(JSON.stringify(store)));
+  const part = officersFor(next, quarter);
+  mutate(part);
+  if (quarter) next.quarters = { ...next.quarters, [quarter]: { groups: part.groups, dates: part.dates } };
+  return next;
 }
 
 export const groupOf = (store: PvOfficerStore, crsId: number): PvGroup | undefined =>
