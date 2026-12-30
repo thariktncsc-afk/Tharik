@@ -88,6 +88,8 @@ export type PushPayload = {
   notificationId?: number;
   userId?: number;
   token?: string;
+  /** A test alert's own number, so the page that asked knows THIS one arrived. */
+  testId?: string;
 };
 
 /** Push services ask who is sending. A generic address: nothing about the office leaves the app this way. */

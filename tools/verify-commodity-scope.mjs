@@ -148,7 +148,7 @@ console.log('\n6. Wiring');
   const route = readFileSync(join(root, 'src/app/api/state/route.ts'), 'utf8');
   check('GET: shop staff get masterForShop(…) of the master', /session\.role !== 'ADMIN'[\s\S]{0,120}masterForShop\(/.test(route));
   check('POST: only an administrator writes __commodityMaster', /!isAdmin && '__commodityMaster' in stores/.test(route));
-  check('POST: the scope guard runs, reading the master with the protected stores', /inspectScopeWrite\(stored, stores, master\)/.test(route) && /\['__commodityMaster'\]/.test(route));
+  check('POST: the scope guard runs, reading the master with the protected stores', /inspectScopeWrite\(stored, stores, master\)/.test(route) && /includes\('entryStore'\)[^\n]*'__commodityMaster'/.test(route) && /includes\('receiptStore'\)\) needed\.add\('__commodityMaster'\)/.test(route));
   const page = readFileSync(join(root, 'src/app/(app)/commodities/page.tsx'), 'utf8');
   check('the form has Order, Scope (All Shops / Particular Shop) and the shop', /aria-label="Order"/.test(page) && /All Shops/.test(page) && /Particular Shop/.test(page) && /Select CRS Shop/.test(page));
   check('the form refuses Particular Shop without a shop', /Choose the CRS shop this commodity is for/.test(page));

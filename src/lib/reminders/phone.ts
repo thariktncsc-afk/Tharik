@@ -65,7 +65,8 @@ export async function phoneState(): Promise<PhoneState> {
 export async function turnOn(): Promise<PhoneState> {
   const p = await Notification.requestPermission();
   if (p === 'denied') return 'blocked';
-  if (p !== 'granted') return 'off';
+  // Closed without choosing: the browser will ask again on the next tap.
+  if (p !== 'granted') throw new Error('Notifications were not allowed. Tap the button again and choose Allow.');
   await subscribe();
   return 'on';
 }
@@ -79,7 +80,43 @@ export async function turnOff(): Promise<PhoneState> {
   return 'off';
 }
 
-export async function testPhone(): Promise<void> {
-  const sub = await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription();
-  await call('/api/reminders/device/test', 'POST', { subscription: sub?.toJSON() });
+/** How long a test alert is waited for. A phone's first one can be slow. */
+const TEST_WAIT_MS = 25_000;
+
+/**
+ * Send one test alert to this phone and wait until the phone has SHOWN it.
+ * 'sent': the push service took it, but it was not seen to arrive in time.
+ */
+export async function testPhone(): Promise<'shown' | 'sent'> {
+  if (Notification.permission !== 'granted') throw new Error('Notifications are not allowed for this site, so the test cannot be shown.');
+  const reg = await navigator.serviceWorker.getRegistration('/');
+  const sub = await reg?.pushManager.getSubscription();
+  if (!reg || !sub) throw new Error('Turn on reminders on this phone first.');
+  const testId = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+  let stop = () => undefined as void;
+  const shown = new Promise<'shown' | 'sent'>((resolve) => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'crs-test-shown' && e.data.testId === testId) resolve('shown');
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    // Also looked for among the alerts on the screen, in case the message is missed.
+    const look = setInterval(() => {
+      reg.getNotifications({ tag: 'crs-test' })
+        .then((all) => all.some((n) => n.data?.testId === testId) && resolve('shown'))
+        .catch(() => undefined);
+    }, 700);
+    const late = setTimeout(() => resolve('sent'), TEST_WAIT_MS);
+    stop = () => {
+      navigator.serviceWorker.removeEventListener('message', onMessage);
+      clearInterval(look);
+      clearTimeout(late);
+    };
+  });
+  try {
+    await call('/api/reminders/device/test', 'POST', { subscription: sub.toJSON(), testId });
+    return await shown;
+  } finally {
+    stop();
+  }
 }
