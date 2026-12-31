@@ -18,6 +18,7 @@ import { GATE_KEY, gateRequired, readGate, type GateKind, type PaymentGate } fro
 import { createStatementEngine } from '@/generated/statements-legacy';
 import { bagOpeningLookup } from '@/lib/engine/bagChain';
 import { ownListsFor } from '@/lib/engine/commodityScope';
+import { readStores } from '@/lib/stateStore';
 
 export type Section = {
   id: string;
@@ -202,12 +203,17 @@ export async function loadStatementEngine(currentUser: unknown): Promise<Stateme
   const db = supabaseAdmin();
 
   const [stateRes, userRes] = await Promise.all([
-    db.from('crs_state').select('store_key, data').eq('scope', 'global'),
+    // Asks for versions, and fetches only the stores written since this server last read them.
+    readStores(),
     db.from('users').select('id, username, full_name, phone, email, role, crs_id, active').order('id'),
   ]);
 
+  // Never a statement built from records that could not be read: it would print blank.
+  if (stateRes.error) throw new Error(`the records could not be read: ${stateRes.error.message}`);
+
+  // A copy: the engine rebuilds months in place, and what readStores returns is shared.
   const raw = new Map<string, unknown>();
-  for (const r of stateRes.data ?? []) raw.set(r.store_key as string, r.data);
+  for (const [key, row] of Object.entries(stateRes.rows)) raw.set(key, structuredClone(row.data));
 
   const stores: Record<string, unknown> = {};
   for (const k of STORE_KEYS) stores[k] = raw.get(k) ?? (k === 'receiptStore' ? [] : {});

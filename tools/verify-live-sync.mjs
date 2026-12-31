@@ -74,6 +74,13 @@ console.log('\nWhat survives a conflict (storeMerge.ts)');
   check('an id-less row the other side removed is not resurrected', same(rebaseStore('x', [{ a: 1 }], [{ a: 1 }, { b: 2 }], []), [{ b: 2 }]));
 }
 
+{
+  const { liveBeatDue } = await import(pathToFileURL(join(root, 'src/lib/dataStore.ts')).href);
+  const asked = (used, ms) => { let last = 0, n = 0; for (let t = 4000; t <= ms; t += 4000) if (liveBeatDue(t, last, used(t))) { n++; last = t; } return n; };
+  check('a screen in use asks every 4 s', asked((t) => t - 1000, 120_000) === 30);
+  check('a screen nobody touches asks every 20 s after its first minute', asked(() => 0, 660_000) === 14 + 30, String(asked(() => 0, 660_000)));
+}
+
 // ── The data layer, driven against a stand-in server ────────────────────────
 const server = {
   rows: {

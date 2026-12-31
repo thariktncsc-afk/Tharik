@@ -1294,7 +1294,7 @@ export default function MonthlyEntryPage() {
                 </button>
               </div>
 
-              <RemitTable ctx={ctx} remit={meRemitStore} entryStore={entryStore} subtitle={subtitle} />
+              <RemitTable ctx={ctx} remit={meRemitStore} entryStore={entryStore} subtitle={subtitle} sales={gridSales} salesUnsaved={Object.keys(edits).length > 0} />
               <GunnyTable ctx={ctx} gunny={meGunnyStore} salesClose={salesCloseStore[ctx.key]} gridGunnySales={gridGunnySales} packSales={gridSales} lists={lists} packTypes={packTypes} isAdmin={isAdmin} subtitle={subtitle} />
               {/* The Dashboard's "Card Details & Allotment" lands here (jump.ts). */}
               <div id={CARD_DETAILS_ID} tabIndex={-1} className={cardFlash ? 'jump-target flash' : 'jump-target'}>

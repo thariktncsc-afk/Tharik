@@ -1045,8 +1045,7 @@ from `engine/entryDates.ts`:
 
 ### Last month's Closing is this month's Opening — for administrators too
 
-Office, 2026-10-01 (`npm run verify:admin-clear      the real save and clear routes: an administrator's clear asks nobody, staff still need approval, only changed records are written, with and without 0009; the notification test's way back
-npm run verify:carry-forward`). CRS 5 October 2026, an
+Office, 2026-10-01 (`npm run verify:carry-forward`). CRS 5 October 2026, an
 administrator on Monthly Entry: every Opening box 0.000 although September
 had closed. `rowFor` worked the carry out only for a shop user's LOCKED
 Opening; an administrator's box showed a typed or saved figure, and a month
@@ -2736,6 +2735,13 @@ Office, 2026-09-30 (`npm run verify:reconcile`). `stmtReconcile(d)`
   reasons, and a red line with "View details" stays; it refetches when a
   save of the remittance / day sheets / month lands, so a correction turns it
   green ("Reconciled … Excess ₹11.00") with no popup.
+- **On Monthly Remittance the line is live** (office, 2026-12-31;
+  `reconcileLive.ts`, `verify:reconcile` §8). It used to wait for a save and
+  then for the server. It now works out the same sum in the browser from the
+  remittance rows and the Monthly Sales grid as typed, on every key, and says
+  "Not saved yet" while they are not stored. The popup and the Statements page
+  still read the saved figures. It is a second copy of `stmtReconcile`: change
+  both. Live, read only: 116 shop-months, September – December, identical.
 - **Reasons are the shop-month's own** (`reconcileReasons`,
   `src/lib/statements/reconcile.ts`): the shortfall equal to one component
   (Police, C.Box/Poly, TEA/SALT or one tea/salt item) or two together; for a
@@ -3095,6 +3101,21 @@ takes too long", every module, every user; `src/lib/statePatch.ts`).
   What it returns is shared between requests: never change it in place.
 - A save makes one read, not three, and the browser no longer turns the day
   sheets to text twice per save.
+
+**What Supabase sends is billed (egress)** (office, 2026-12-31: the free 5 GB
+was full; `verify:live-sync`).
+- The live beat is most of it: four small reads every 4 s for every open
+  screen, about 5 MB an hour. A screen nobody has touched for a minute asks
+  every 20 s; the first tap, key or scroll asks at once.
+- The bell's own summary is a fallback every 5 minutes (was 30 s). The beat
+  still moves the badge.
+- `loadStatementEngine` reads through `readStores`, so a statement, the
+  Payments screen and the reconciliation fetch only the stores written since
+  that server last read them. It works on a COPY (the engine rebuilds months in
+  place), and refuses to build when the records cannot be read.
+- Never read a whole store on a timer.
+- `crs_state_audit` keeps its space after rows are deleted: only
+  `vacuum full crs_state_audit` gives it back.
 
 ## The save-success tick
 
@@ -4136,6 +4157,7 @@ npm run verify:reconcile        Expected (POS + TEA/SALT + Police + C.Box/Poly) 
 npm run verify:gunny-sync       Gunny Save → Monthly Sales + last-day Daily Entry: created / updated / waiting / projection, no duplicates, next month's OB
 npm run verify:daily-bags       a "from Daily" row's typed bag counts: saved, kept by every republish and by Gunny Save, logged
 npm run verify:oap-statement    Reports OAP / APS / ANP: shops with an entry only, Monthly Sales figures, family from the master, one A4 landscape page per shop
+npm run verify:admin-clear      the real save and clear routes: an administrator's clear asks nobody, staff still need approval, only changed records are written, with and without 0009; the notification test's way back
 npm run verify:carry-forward    previous month Closing → this month Opening on Monthly Entry, for administrators too; chain, then last month published
 npm run verify:reminders        entry reminder agent: what is pending, holidays, once per person per time, retries, admin switches, delivered vs read, keys
 npm run verify:commodity-scope  Commodity Master scope: All Shops / one shop, Order position, server read filter, admin-only master, keying guard, a shop's own commodity on its statements / PV / Receipt

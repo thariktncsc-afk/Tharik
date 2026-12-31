@@ -28,8 +28,8 @@
  * with Daily Entry, the DSS or the statements. It saves immediately; nothing
  * waits for the month-close. Shop users see the table exactly as before.
  */
-import { useEffect, useRef, useState } from 'react';
-import { crsData } from '@/lib/dataStore';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { crsData, useSavedStore } from '@/lib/dataStore';
 import { useAuth } from '@/lib/authClient';
 import { appAlert, appConfirm } from '@/components/dialog';
 import { saveSuccess } from '@/components/SaveSuccess';
@@ -53,6 +53,8 @@ import { remitMonthProblems, type MonthCtx, type RemitDay, type RemitExtra, type
 import DateField from '@/components/DateField';
 import { dmy } from '@/lib/dateFormat';
 import ReconcileNotice from '@/components/ReconcileNotice';
+import { liveReconcile } from '@/lib/statements/reconcileLive';
+import { useCommodityMaster } from '@/lib/masters';
 import { AMT_ATTR, remitFocus, remitInput, remitKeyDown } from './remitNav';
 
 const inr = (n: number) => '₹' + n.toFixed(2);
@@ -62,13 +64,20 @@ export default function RemitTable({
   remit,
   entryStore,
   subtitle,
+  sales,
+  salesUnsaved,
 }: {
   ctx: MonthCtx;
   remit: Record<string, RemitMonth>;
   entryStore: Record<string, SheetLike>;
   subtitle: string;
+  /** The Monthly Sales grid's figures as they stand on screen, for the reconciliation line. */
+  sales: Record<string, number>;
+  salesUnsaved: boolean;
 }) {
   const { user } = useAuth();
+  const master = useCommodityMaster();
+  const savedRemit = useSavedStore<Record<string, RemitMonth>>('meRemitStore');
   const isAdmin = user?.role === 'ADMIN';
   /** The deposit being corrected, or a new one being added to a sales date. */
   const [edit, setEdit] = useState<null | { salesDate: string; id: string | null; amount: string; date: string; type: RemitType }>(null);
@@ -496,6 +505,12 @@ export default function RemitTable({
     }
   };
 
+  const live = useMemo(
+    () => liveReconcile({ crsId: ctx.crsId, month: ctx.month, year: ctx.year, sales, master: master ?? [], remit: remit[ctx.key], entryStore }),
+    [ctx.crsId, ctx.month, ctx.year, ctx.key, sales, master, remit, entryStore],
+  );
+  const unsaved = salesUnsaved || JSON.stringify(remit[ctx.key] ?? {}) !== JSON.stringify(savedRemit?.[ctx.key] ?? {});
+
   const th = { padding: '8px 10px', textAlign: 'center' as const, fontSize: 10, fontWeight: 700, color: '#1D4ED8', borderBottom: '2px solid #BFDBFE', whiteSpace: 'nowrap' as const };
 
   return (
@@ -540,8 +555,8 @@ export default function RemitTable({
         <span>ⓘ Same Remittance Date allowed for multiple days (batch deposit)</span>
         <span>ⓘ Leave Remittance Date empty if no deposit was made that day</span>
       </div>
-      {/* The month's reconciliation, from the SAVED figures — pops up when short. */}
-      <ReconcileNotice crsId={ctx.crsId} month={ctx.month} year={ctx.year} />
+      {/* The month's reconciliation: the line follows what is typed, at once; the popup speaks of the SAVED figures. */}
+      <ReconcileNotice crsId={ctx.crsId} month={ctx.month} year={ctx.year} live={live} unsaved={unsaved} />
       <div className="remit-save-bar">
         <button type="button" className="remit-save-btn" onClick={saveMonth} disabled={saving} aria-busy={saving}>
           {saving ? '⏳ Saving…' : '💾 Save Remittance'}
