@@ -3234,9 +3234,17 @@ day, and `0` is an answer where blank is not. No other shop has these fields.
 - The **Sales Report** is the office's own sheet, reproduced in
   `src/legacy/41-crs29-sales-report.js` from `CRS 29-REFUGEE CAMP AUG'26 -
   SALES REPORT.pdf`: BRA FREE is B.RICE sales, BRA COST is the day's Cost
-  Rice. Its geometry is the PDF's, in points, on a named `@page c29-sales`, so
+  Rice (changed below). Its geometry is the PDF's, in points, on a named `@page c29-sales`, so
   the A3-landscape `@page` another builder carries cannot reach it.
   `verify:crs29-sales` checks it against the PDF's own figures.
+  - **Columns since 2026-12-31** (office): BRA FREE, RRA, **FREE TOTAL**
+    (= the two), BRA COST, then the priced lines. Eleven columns, 487.6 pt,
+    equal side margins; the PDF had ten and no total.
+  - **BRA FREE is the keyed Free Rice** (office's choice, same day), not
+    B.RICE's sales, which hold the Cost Rice too (05-12: 7168 = 4154 + 3014).
+    Live, September – December: no other column of it and no other sheet of
+    any shop changed. Two days' Free + Cost do not equal their BRA sales
+    (23-10: 2314 / 2575, 27-11: 1088 / 1068): the office's to settle.
 
 ### CRS 29's Receipt statement: the camp's own commodities
 
