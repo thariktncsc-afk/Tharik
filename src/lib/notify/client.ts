@@ -30,8 +30,8 @@ import type { Category, InboxItem, MarkAction, Priority, ReadStats, RecipientRep
 
 export type Summary = { installed: boolean; unread: number; latestAt: string | null; popups: InboxItem[] };
 
-/** The fallback only — the live beat is what normally moves the badge. */
-const POLL_MS = 30_000;
+/** The fallback only — the live beat is what normally moves the badge. Every summary is data Supabase bills for. */
+const POLL_MS = 5 * 60_000;
 const EMPTY: Summary = { installed: true, unread: 0, latestAt: null, popups: [] };
 
 class InboxStore {

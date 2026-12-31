@@ -113,7 +113,7 @@ check('the route: signed in, a shop user only for their own shop, the engine\'s 
 const note = readFileSync(join(root, 'src/components/ReconcileNotice.tsx'), 'utf8');
 check('the popup opens only when short, once per shop-month-figure', /if \(next && next\.excess < 0\)/.test(note) && /shown\.has\(key\)/.test(note));
 check('refreshed when a save of the figures lands (the SAVED stores)', /useSavedStore\('meRemitStore'\)/.test(note) && /useSavedStore\('entryStore'\)/.test(note) && /useSavedStore\('monthlyStore'\)/.test(note));
-check('on the Statements page and on Monthly Remittance', /<ReconcileNotice crsId=\{crsId\} month=\{month\} year=\{year\} \/>/.test(readFileSync(join(root, 'src/app/(app)/statements/page.tsx'), 'utf8')) && /<ReconcileNotice crsId=\{ctx\.crsId\} month=\{ctx\.month\} year=\{ctx\.year\} \/>/.test(readFileSync(join(root, 'src/app/(app)/monthly-entry/RemitTable.tsx'), 'utf8')));
+check('on the Statements page and on Monthly Remittance', /<ReconcileNotice crsId=\{crsId\} month=\{month\} year=\{year\} \/>/.test(readFileSync(join(root, 'src/app/(app)/statements/page.tsx'), 'utf8')) && /<ReconcileNotice crsId=\{ctx\.crsId\} month=\{ctx\.month\} year=\{ctx\.year\} live=\{live\} unsaved=\{unsaved\} \/>/.test(readFileSync(join(root, 'src/app/(app)/monthly-entry/RemitTable.tsx'), 'utf8')));
 
 console.log('\n6. The Daily Sale sheet (office, 2026-09-30: CRS 5 September)');
 // One day sheet on 29-09 as CRS 5 keyed it, a 13 kg shortage (SUGAR 9 + PALM 4)
@@ -188,6 +188,39 @@ console.log('\n7. Cost Com never prints a negative CLOSING BALANCE (office, 2026
     d.getVal('EMPTY_BOX', 'close') === -62 && d.getVal('EMPTY_BAG', 'close') === -22 && d.getVal('SUGAR', 'close') === -5 && box[12] === '37.2' && poly[12] === '55' && sugar[12] === '375');
   const p2 = e.buildSection('crs_page2', d);
   check('other sheets unchanged: CRS Page 2 still prints its own closing (-5 for SUGAR)', /<td[^>]*>-5(\.0+)?<\/td>/.test(p2));
+}
+
+console.log('\n8. The line on Monthly Remittance follows what is typed (office, 2026-12-31)');
+{
+  const { register } = await import('node:module');
+  const srcUrl = pathToFileURL(join(root, 'src') + '/').href;
+  register(`data:text/javascript,${encodeURIComponent(`export async function resolve(s, c, n) { return s.startsWith('@/') ? n(${JSON.stringify(srcUrl)} + s.slice(2) + '.ts', c) : n(s, c); }`)}`, import.meta.url);
+  const { liveReconcile } = await import(pathToFileURL(join(root, 'src/lib/statements/reconcileLive.ts')).href);
+  const master = [{ id: 'SALT_CIS', rate: 10 }, { id: 'SUGAR', rate: '25' }, { id: 'TOOR', rate: '' }];
+  /** The engine's answer and the screen's, for one month. */
+  const both8 = (monthly, remit, entryStore = {}) => {
+    const e = createStatementEngine({
+      stores: { entryStore, inspectionStore: {}, monthlyStore: { [KEY]: monthly }, meManualStore: {}, meSourceStore: {}, meRemitStore: { [KEY]: remit }, meGunnyStore: {}, meCardStore: {}, salesCloseStore: {}, receiptStore: [], meAllotStore: {}, meCardConfirmed: {}, meAdvanceStore: {} },
+      users: [], CRS_LIST: Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: `CRS ${i + 1}` })), CRS_MASTER: [], APP_CONFIG: {}, CRS_ACCOUNTS: {}, commodityMaster: master, currentUser: null,
+    });
+    const { expectedRaw: _x, ...engine } = e.reconcile(e.getData(CRS, 9, 2026));
+    const sales = Object.fromEntries(['a', 'b'].flatMap((s) => Object.entries(monthly[s] ?? {}).map(([id, r]) => [id, r.sales])));
+    return { engine, live: liveReconcile({ crsId: CRS, month: 9, year: 2026, sales, master, remit, entryStore }) };
+  };
+  const J = (o) => JSON.stringify(o);
+  const same = (label, b) => check(`${label}: Excess ${b.live.excess}, the engine's own`, J(b.engine) === J(b.live), `${J(b.engine)}\n        ${J(b.live)}`);
+  const grid = { a: { SUGAR: row(1000.5, 0), AAY_SUGAR: row(7.5, 0), TOOR: row(33, 0), OOTY: row(4, 0), SALT_CIS: row(9, 0), BRA: row(500, 0) }, b: { PB_SUGAR: row(3, 0), PB_TOOR: row(2, 0) } };
+  const sheet = (amount, banked, more) => ({ a: { SUGAR: { sales: amount / 25, amount } }, b: {}, remitAmount: banked, remitDate: '2026-09-05', ...more });
+  const days = { [`${CRS}_2026-09-02`]: sheet(900, 811), [`${CRS}_2026-09-03`]: sheet(500, 0), [`${CRS}_2026-09-30`]: sheet(100, 40, { __projection: true }) };
+  same('hand-keyed rows', both8(grid, { 3: { nonCereal: 25000, cereal: '12.50', remitDate: '2026-09-04' }, extra: {} }));
+  same('the Poly & C.Box, inspection and spare rows', both8(grid, { 3: { nonCereal: 100 }, extra: { e1nc: 70, e2nc: '30', e3ce: 5 } }));
+  same('C.Box sold on the grid as well', both8({ ...grid, a: { ...grid.a, EMPTY_BOX: row(50, 0), EMPTY_BAG: row(10, 0) } }, { extra: { e1nc: 70 } }));
+  same('deposits on the day sheets, one date keyed by hand over them', both8(grid, { 2: { nonCereal: 800, cereal: 5 } }, days));
+  same('nothing banked', both8(grid, {}));
+  const typed = [1, 12, 120, 1200].map((n) => both8(grid, { 3: { nonCereal: n } }).live.excess);
+  check(`each key typed moves it: ${typed.join(' → ')}`, typed[1] - typed[0] === 11 && typed[3] - typed[2] === 1080);
+  check('CRS 29 has its own sheets: no line', liveReconcile({ crsId: 29, month: 9, year: 2026, sales: {}, master, remit: {}, entryStore: {} }) === null);
+  check('the popup still reads the saved answer, never the typing', /if \(next && next\.excess < 0\)/.test(note) && !/live\.excess/.test(note));
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll reconcile checks passed.');
