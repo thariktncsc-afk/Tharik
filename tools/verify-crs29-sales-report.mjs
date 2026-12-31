@@ -14,7 +14,10 @@
  * against the rates on its own (6 Aug: 270.50 × 25 + 198 × 30 + 198 × 25 =
  * 17652.50) before the report is asked to match it.
  *
- * Geometry is the PDF's too: the column rules and the page it prints on.
+ * The office rearranged the rice columns on 2026-12-31 (BRA FREE, RRA, FREE
+ * TOTAL, BRA COST), so each PDF row is asked for in that order with its total
+ * worked out here. BRA FREE is the keyed Free Rice, never the whole of B.RICE's
+ * sales: the days below are keyed with both, as Daily Entry holds them.
  */
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -45,12 +48,13 @@ const engineFor = (entryStore) =>
 const row = (s) => ({ open: 0, receipt: 0, total: 0, sales: s, close: -s, amount: 0 });
 /** A CRS 29 day sheet as Daily Entry saves it: every commodity, plus the rice figures. */
 const day = ({ bra = 0, cost = 0, rra = 0, sugar = 0, toor = 0, palm = 0, kero = 0, wheat = 0 }) => ({
-  a: { BRA: row(bra), RRA: row(rra), SUGAR: row(sugar), WHEAT: row(wheat), TOOR: row(toor), PALM: row(palm), KERO: row(kero) },
+  // B.RICE sales hold the cost rice too, as the camp keys them.
+  a: { BRA: row(bra + cost), RRA: row(rra), SUGAR: row(sugar), WHEAT: row(wheat), TOOR: row(toor), PALM: row(palm), KERO: row(kero) },
   b: {},
   remits: [{ id: 'r', amount: 1, date: '2026-08-01', account: 'nc' }],
   remitAmount: 1,
   remitDate: '2026-08-01',
-  freeRice: bra + rra,
+  freeRice: bra,
   costRice: cost,
 });
 
@@ -75,7 +79,11 @@ const PDF_ROWS = {
 };
 const PDF_TOTAL = ['32', 'TOTAL', '13039.00', '10567.00', '1257.00', '1049.00', '770.00', '770.00', '2179.00', '102567.40'];
 const PDF_TITLES = ['TAMIL CIVIL SUPPLIES CORPORATION - MADURAI REGION', 'CRS-29   REFUGEE CAMP AANAIYUR', "SALES REPORT - DATE WISE - AUG'26"];
-const PDF_RULES = [90.4, 109.1, 157.4, 201.5, 249.2, 295.7, 343.4, 390.5, 438.2, 486.5, 541.4];
+/** A PDF row in the report's columns: the free figures together, with their total, then COST. */
+const asReport = ([sl, date, free, cost, rra, ...rest]) => {
+  const sum = Number(free || 0) + Number(rra || 0);
+  return [sl, date, free, rra, sum ? sum.toFixed(2) : '', cost, ...rest];
+};
 
 console.log('\nThe PDF agrees with the rates on its own');
 {
@@ -108,34 +116,32 @@ const AUG = {
   const total = rows.find((r) => r.cls.includes('tot'));
 
   check('the three title lines are the sheet’s, word for word', same(titles.map((r) => r.cells[0]), PDF_TITLES), titles.map((r) => r.cells[0]).join(' / '));
-  check('each title spans the whole table', titles.every((r) => /colspan="10"/.test(r.raw)));
+  check('each title spans the whole table', titles.every((r) => /colspan="11"/.test(r.raw)));
   check(
-    'the headings are the sheet’s',
-    same(h1?.cells.map(text), ['SL NO', 'DATE OF SALES', 'BRA', 'RRA', 'SUGAR', 'T.DHALL', 'P.OIL', 'KEROSENE', 'TOTAL SALE AMOUNT']),
+    'the headings are the sheet’s, with FREE TOTAL after RRA',
+    same(h1?.cells.map(text), ['SL NO', 'DATE OF SALES', 'BRA', 'RRA', 'FREE TOTAL', 'BRA', 'SUGAR', 'T.DHALL', 'P.OIL', 'KEROSENE', 'TOTAL SALE AMOUNT']),
     h1?.cells.map(text).join(' | '),
   );
-  check('BRA spans FREE and COST', /<td colspan="2">BRA<\/td>/.test(h1?.raw ?? ''));
-  check('the second heading row carries FREE and COST only', same(h2?.cells, ['', '', 'FREE', 'COST', '', '', '', '', '', '']));
+  check('the second heading row says which BRA is FREE and which COST', same(h2?.cells, ['', '', 'FREE', '', 'BRA+RRA', 'COST', '', '', '', '', '']));
 
   check('one row for every day of August', days.length === 31);
   check('...in date order', days.every((r, i) => r.cells[1] === `${String(i + 1).padStart(2, '0')}/08/2026` && r.cells[0] === String(i + 1)));
   const byDate = Object.fromEntries(days.map((r) => [r.cells[1], r.cells]));
   for (const [date, want] of Object.entries(PDF_ROWS)) {
-    check(`${date} prints the sheet’s row`, same(byDate[date], want), (byDate[date] ?? []).join(' | '));
+    check(`${date} prints the sheet’s row`, same(byDate[date], asReport(want)), (byDate[date] ?? []).join(' | '));
   }
-  check('a day with no sales prints only its 0.00 amount', same(byDate['01/08/2026'], ['1', '01/08/2026', '', '', '', '', '', '', '', '0.00']));
-  check('wheat has no column and no price, so it moves nothing', same(byDate['06/08/2026'], PDF_ROWS['06/08/2026']));
-  check('the TOTAL row is the sheet’s, next serial number included', same(total?.cells, PDF_TOTAL), (total?.cells ?? []).join(' | '));
+  check('a day with no sales prints only its 0.00 amount', same(byDate['01/08/2026'], ['1', '01/08/2026', '', '', '', '', '', '', '', '', '0.00']));
+  check('wheat has no column and no price, so it moves nothing', same(byDate['06/08/2026'], asReport(PDF_ROWS['06/08/2026'])));
+  check('the TOTAL row is the sheet’s, next serial number included', same(total?.cells, asReport(PDF_TOTAL)), (total?.cells ?? []).join(' | '));
 
   check('rows to the 15th are 12.1pt, as the sheet’s are', days.slice(0, 15).every((r) => r.cls.includes('s')));
   check('...and 12.7pt after, TOTAL included', days.slice(15).every((r) => r.cls.includes('m')) && total?.cls.includes('m'));
 
   const widths = [...html.matchAll(/<col style="width:([\d.]+)pt">/g)].map((m) => Number(m[1]));
-  let x = PDF_RULES[0];
-  const rules = [x, ...widths.map((w) => +(x += w).toFixed(1))];
-  check('the column rules fall where the PDF draws them', same(rules, PDF_RULES), rules.join(' '));
-  check('it prints on its own A4-portrait page, with the PDF’s left and top margins',
-    html.includes('@page c29-sales{size:A4 portrait;margin:121.9pt 53.6pt 36pt 90.4pt}') && html.includes('.c29s{page:c29-sales;'));
+  const wide = +widths.reduce((a, w) => a + w, 0).toFixed(1);
+  check('eleven columns, exactly the table’s width, between the page margins', widths.length === 11 && html.includes(`.c29s table{width:${wide}pt;`) && wide + 53.8 * 2 <= 595.3, `${widths.length} ${wide}`);
+  check('it prints on its own A4-portrait page, with the PDF’s top margin and equal sides',
+    html.includes('@page c29-sales{size:A4 portrait;margin:121.9pt 53.8pt 36pt 53.8pt}') && html.includes('.c29s{page:c29-sales;'));
   check('in the PDF’s type sizes', ['12.56pt', '10.99pt', '9.42pt', '8.63pt'].every((s) => html.includes(s)));
   check('none of the old layout is left: no REMITTED, no QTY column, no signature line',
     !/REMIT|QTY|SIGNATURE|c29-tbl/.test(html));
@@ -149,7 +155,7 @@ console.log('\nOther months');
 {
   const r = (s) => row(s);
   const store = {
-    '29_2026-09-30': { a: { BRA: r(5000), RRA: r(600), SUGAR: r(1000) }, b: {}, __projection: { source: 'monthly', at: 'x' }, freeRice: 5600, costRice: 4000 },
+    '29_2026-09-30': { a: { BRA: r(9000), RRA: r(600), SUGAR: r(1000) }, b: {}, __projection: { source: 'monthly', at: 'x' }, freeRice: 5000, costRice: 4000 },
     '29_2026-10-05': { a: { BRA: r(100) }, b: {} },
   };
   const engine = engineFor(store);
@@ -160,11 +166,11 @@ console.log('\nOther months');
   check('September has 30 rows', sepDays.length === 30);
   check('...and its TOTAL row is serial 31', sep.find((x) => x.cls.includes('tot'))?.cells[0] === '31');
   check('a month keyed by month prints on its last day, Cost Rice included',
-    same(sepDays[29]?.cells, ['30', '30/09/2026', '5000.00', '4000.00', '600.00', '1000.00', '', '', '', '25000.00']), sepDays[29]?.cells.join(' | '));
+    same(sepDays[29]?.cells, ['30', '30/09/2026', '5000.00', '600.00', '5600.00', '4000.00', '1000.00', '', '', '', '25000.00']), sepDays[29]?.cells.join(' | '));
 
   const oct = rowsOf(engine.buildSection('sales_report', engine.getData(29, 10, 2026)));
   const oct5 = oct.find((x) => x.cells[1] === '05/10/2026');
-  check('a sheet saved before Cost Rice existed leaves COST blank', same(oct5?.cells, ['5', '05/10/2026', '100.00', '', '', '', '', '', '', '0.00']), oct5?.cells.join(' | '));
+  check('a sheet saved before the two figures existed prints its B.RICE sales, COST blank', same(oct5?.cells, ['5', '05/10/2026', '100.00', '', '100.00', '', '', '', '', '', '0.00']), oct5?.cells.join(' | '));
 
   const feb = rowsOf(engine.buildSection('sales_report', engine.getData(29, 2, 2028)));
   check('a leap February has 29 rows', feb.filter((x) => x.cls.includes('s') || (x.cls.includes('m') && !x.cls.includes('tot'))).length === 29);
