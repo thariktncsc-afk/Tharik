@@ -2982,6 +2982,10 @@ autosave had stored the remittance at 20:09 IST).
   Still unreachable → `NO_CONNECTION` in words; the figures stay on the
   screen for the autosave.
 - `verify:live-sync` holds all four cases.
+- **Preview, Excel, Print and PDF too** (office, 2026-12-31: CRS 11's PDF was
+  made twice on the server, 1.1 MB, and never arrived). `fetchDocument`
+  (payments/client.ts) asks again after 1 s and 3 s, then says
+  `DOCUMENT_LOST`. Each try is its own activity-log row.
 
 **Screens never draw before the records are read** (office, 2026-12-25:
 CRS 9 November shown as an empty shop, "Restore Missing Data";
