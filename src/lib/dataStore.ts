@@ -71,6 +71,19 @@ type WatchedTopic = Exclude<LiveTopic, 'clears'>;
 const POLL_MS = 5000;
 const LIVE_MS = 4000;
 /**
+ * A screen left open with nobody at it asks less often: Supabase bills what it
+ * sends, and most of that was these questions (office, 2026-12-31). The first
+ * tap, key or scroll asks at once, then it is every LIVE_MS again.
+ */
+const IDLE_AFTER_MS = 60_000;
+const IDLE_LIVE_MS = 20_000;
+const USE_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
+
+/** Is a live beat due? Exported for tools/verify-live-sync.mjs. */
+export function liveBeatDue(now: number, lastAsked: number, lastUsed: number): boolean {
+  return now - lastUsed < IDLE_AFTER_MS || now - lastAsked >= IDLE_LIVE_MS - LIVE_MS / 2;
+}
+/**
  * saveConfirmed(): how many saves it will follow one after another before
  * giving up — the one already in flight, then its own. It WAITS on each save
  * rather than polling, so the tick shows the moment the database answers
@@ -111,6 +124,8 @@ class CrsDataStore {
   private inFlight: Promise<boolean> | null = null;
   private loading = false;
   private polling = false;
+  private lastAsked = 0;
+  private lastUsed = 0;
   private revisions: Record<LiveTopic, number | string> = { clears: 0, payments: '', activity: '', inbox: '', paymgmt: '' };
   private watchers: Record<WatchedTopic, number> = { payments: 0, activity: 0, inbox: 0, paymgmt: 0 };
   /** Records the person edited since the last save — sent so the activity log can tell their edit from a recalculation. */
@@ -539,6 +554,7 @@ class CrsDataStore {
     if (this.status !== 'ready' || this.polling || this.loading) return;
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
     this.polling = true;
+    this.lastAsked = Date.now();
     try {
       const topics = (Object.keys(this.watchers) as WatchedTopic[]).filter((t) => this.watchers[t] > 0);
       const r = await fetch(`/api/sync${topics.length ? `?topics=${topics.join(',')}` : ''}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
@@ -584,7 +600,12 @@ class CrsDataStore {
   start() {
     this.stop();
     this.timer = setInterval(() => void this.save(), POLL_MS);
-    this.liveTimer = setInterval(() => void this.poll(), LIVE_MS);
+    this.lastUsed = Date.now();
+    this.liveTimer = setInterval(() => {
+      // Records not read yet are asked for on every beat, used or not.
+      if (this.status === 'error' || liveBeatDue(Date.now(), this.lastAsked, this.lastUsed)) void this.poll();
+    }, LIVE_MS);
+    for (const e of USE_EVENTS) window.addEventListener(e, this.onUse, { passive: true, capture: true });
     window.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('focus', this.onFocus);
     window.addEventListener('pagehide', this.flush);
@@ -599,20 +620,32 @@ class CrsDataStore {
       clearInterval(this.liveTimer);
       this.liveTimer = null;
     }
+    for (const e of USE_EVENTS) window.removeEventListener(e, this.onUse, { capture: true });
     window.removeEventListener('visibilitychange', this.onVisibility);
     window.removeEventListener('focus', this.onFocus);
     window.removeEventListener('pagehide', this.flush);
   }
 
+  /** Somebody is at the screen. After a quiet spell, catch up straight away. */
+  private onUse = () => {
+    const now = Date.now();
+    const quiet = now - this.lastUsed >= IDLE_AFTER_MS;
+    this.lastUsed = now;
+    if (quiet) void this.poll();
+  };
   private flush = () => {
     void this.save({ keepalive: true });
   };
   /** Leaving: save what is typed. Coming back: catch up straight away. */
   private onVisibility = () => {
     if (document.visibilityState === 'hidden') void this.save({ keepalive: true });
-    else void this.poll();
+    else {
+      this.lastUsed = Date.now();
+      void this.poll();
+    }
   };
   private onFocus = () => {
+    this.lastUsed = Date.now();
     void this.poll();
   };
 }
