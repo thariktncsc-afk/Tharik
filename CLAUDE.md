@@ -1067,6 +1067,9 @@ nobody had saved has neither — a month-close would have saved the zeros.
   commodity Opening and SS / Poly / C.Box = September's Closing, as admin
   and as CRS 1's Bill Clerk; after a refresh, leave-and-return, a shop
   change, and a month-close (CRS 5 BRA saved 2173) reopened.
+- **Over the year too** (office, 2027-01-01): the carry always crossed December →
+  January, but Monthly Entry's Year box was typed as 2025, 2026. Year boxes use
+  `yearChoices()` (dateFormat.ts): up to this year, and next year in December.
 - Not changed: CRS 10's September Salt rows are a hand-keyed month row
   (Opening / Closing 100) beside its day sheets; the chain does not see it,
   so October carries 0 there — the office's to settle.
@@ -1498,6 +1501,10 @@ Office, 2026-11-28 (`withRegisterReceipt`, monthlyRollup.ts).
   re-derives a register row's Receipt bags, so no Opening moved. CRS 26
   October now closes BRA at 22 bags while November opens at 21: the
   office's to settle.
+- **From January 2027 the Opening is the Closing shown**, a typed Receipt count
+  included (office, 2027-01-01; `BAGS_CARRY_AS_SHOWN_FROM`, bagChain.ts).
+  CRS 5 and 23 closed December one bag above where January opened, in ten
+  rows. Every 2026 Opening stays as it was.
 - **Audit, 2026-11-29** (live, read only, September–November, 29 shops,
   CRS 29's own Page 2 aside): 6,160 figures, each Monthly Sales figure (kgs
   and bags, from Daily or Monthly Entry, and every typed bag count) against

@@ -41,7 +41,7 @@ import {
   type Section,
   type Upi,
 } from '@/lib/payments/client';
-import { dmyTime } from '@/lib/dateFormat';
+import { dmyTime, yearChoices } from '@/lib/dateFormat';
 import ReconcileNotice from '@/components/ReconcileNotice';
 import OapCard from './OapCard';
 
@@ -389,7 +389,7 @@ export default function StatementsPage() {
             <div>
               <label className="form-label">Year</label>
               <select value={String(year)} onChange={(e) => { setYear(Number(e.target.value)); setPreview(null); }} style={sel}>
-                {[2025, 2026, 2027].map((y) => (
+                {yearChoices().map((y) => (
                   <option key={y} value={String(y)}>
                     {y}
                   </option>

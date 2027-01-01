@@ -81,7 +81,8 @@ export function bagRowFor(
     // the same delivery; withRegisterReceipt keeps it for the statements the
     // same way (office, 2026-11-28, CRS 26 November BRA 100 bags for 4985 kg).
     // The CARRY into next month's Opening keeps re-deriving it, so no
-    // Opening moves (office: "dont change opening").
+    // Opening moves (office: "dont change opening") — up to December 2026;
+    // see BAGS_CARRY_AS_SHOWN_FROM.
     const kgsMoved = Math.abs((Number(saved?.receipt) || 0) - kgs.receipt) >= 0.0005;
     const stale = src === 'receipt' && f === 'receipt' && (forCarry || kgsMoved);
     return !derived && !stale && stored > 0 && stored !== auto ? stored : auto;
@@ -108,6 +109,14 @@ export function bagRowFor(
 }
 
 const ym = (y: number, m: number) => y * 12 + (m - 1);
+
+/**
+ * From this month on, the Opening is last month's Closing bags exactly as
+ * Monthly Sales shows them, a typed Receipt count included (office,
+ * 2027-01-01: CRS 23 closed December at 84 bags and January opened at 83).
+ * Earlier Openings keep the older carry, so no month already filed moves.
+ */
+const BAGS_CARRY_AS_SHOWN_FROM = ym(2027, 1);
 
 /** The months, as y*12+(m−1), in which a shop holds anything at all. */
 export function shopMonths(stores: Stores, crsId: number): number[] {
@@ -176,7 +185,7 @@ export function carriedBagsFor(
   if (!months.length || months[0] >= target) return null;
   let carried: CarriedBags | null = null;
   for (let t = months[0]; t < target; t++) {
-    const bags = monthBags(stores, crsId, (t % 12) + 1, Math.floor(t / 12), lists, carried, true);
+    const bags = monthBags(stores, crsId, (t % 12) + 1, Math.floor(t / 12), lists, carried, t + 1 < BAGS_CARRY_AS_SHOWN_FROM);
     const next: CarriedBags = { a: {}, b: {} };
     for (const sec of ['a', 'b'] as const) for (const [id, r] of Object.entries(bags[sec])) next[sec][id] = r.close;
     carried = next;
