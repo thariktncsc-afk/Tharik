@@ -2991,8 +2991,21 @@ autosave had stored the remittance at 20:09 IST).
 - `verify:live-sync` holds all four cases.
 - **Preview, Excel, Print and PDF too** (office, 2026-12-31: CRS 11's PDF was
   made twice on the server, 1.1 MB, and never arrived). `fetchDocument`
-  (payments/client.ts) asks again after 1 s and 3 s, then says
+  (lib/pdfParts.ts) asks again after 1 s and 3 s, then says
   `DOCUMENT_LOST`. Each try is its own activity-log row.
+- **A PDF comes in 40 KB pieces and is joined into ONE file** (office,
+  2027-01-01; `pdfParts.ts`, `pdfPartsServer.ts`, `/api/pdf-parts`,
+  `npm run verify:pdf-parts`). CRS 30's was made six times and never arrived.
+  - **The cause**: from the office's network, downloads from Vercel stopped
+    part way, mostly 70 – 200 KB in, for other sites hosted there too
+    (nextjs.org 9 of 14). Cloudflare and GitHub: none. 54 KB answers: none.
+  - The server keeps the finished PDF in the PRIVATE bucket `pdf-downloads`
+    (made on first use) under the person's id. Only they can collect it; older
+    than 15 minutes goes at their next PDF. Storage failing → sent whole.
+  - A stalled piece is given up after 6 s and asked for alone. Size and
+    SHA-256 are checked. Statements and the PV download both use it.
+  - Keep an answer that must arrive under 50 KB, or send it this way.
+    `/api/state` at first load (0.33 MB) is still one answer.
 
 **Screens never draw before the records are read** (office, 2026-12-25:
 CRS 9 November shown as an empty shop, "Restore Missing Data";
@@ -4176,6 +4189,7 @@ npm run verify:reconcile        Expected (POS + TEA/SALT + Police + C.Box/Poly) 
 npm run verify:gunny-sync       Gunny Save → Monthly Sales + last-day Daily Entry: created / updated / waiting / projection, no duplicates, next month's OB
 npm run verify:daily-bags       a "from Daily" row's typed bag counts: saved, kept by every republish and by Gunny Save, logged
 npm run verify:oap-statement    Reports OAP / APS / ANP: shops with an entry only, Monthly Sales figures, family from the master, one A4 landscape page per shop
+npm run verify:pdf-parts        a PDF fetched in 40 KB pieces over a line that stops big answers: one file, only the failed piece again, its owner only, Storage failing
 npm run verify:admin-clear      the real save and clear routes: an administrator's clear asks nobody, staff still need approval, only changed records are written, with and without 0009; the notification test's way back
 npm run verify:carry-forward    previous month Closing → this month Opening on Monthly Entry, for administrators too; chain, then last month published
 npm run verify:reminders        entry reminder agent: what is pending, holidays, once per person per time, retries, admin switches, delivered vs read, keys
