@@ -16,6 +16,7 @@ import { NextResponse, after } from 'next/server';
 import { cookies } from 'next/headers';
 import { SESSION_COOKIE, decodeSession } from '@/lib/session';
 import { recordActivity } from '@/lib/activityLog/server';
+import { pdfAnswer } from '@/lib/pdfPartsServer';
 import { pvSheetToPdf } from '@/lib/statements/pdfServer';
 import { fitPvSheet } from '@/lib/engine/pvFit';
 import { pvFileName, pvSheetProblem } from '@/lib/pvPdf';
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
   const session = decodeSession(jar.get(SESSION_COOKIE)?.value);
   if (!session) return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as { crsId?: unknown; paper?: unknown; period?: unknown; html?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { crsId?: unknown; paper?: unknown; period?: unknown; html?: unknown; parts?: unknown } | null;
   const crsId = Number(body?.crsId);
   const paper = body?.paper === 'Legal' ? 'Legal' : body?.paper === 'A4' ? 'A4' : null;
   const period = typeof body?.period === 'string' ? body.period.slice(0, 80) : '';
@@ -61,12 +62,5 @@ export async function POST(req: Request) {
       },
     ]),
   );
-  return new NextResponse(Buffer.from(pdf), {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${name}"`,
-      'Cache-Control': 'no-store',
-    },
-  });
+  return pdfAnswer(pdf, { parts: body?.parts === true, userId: Number(session.userId), fileName: name });
 }

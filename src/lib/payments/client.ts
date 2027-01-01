@@ -9,6 +9,7 @@
  * but cannot hand out an unpaid statement.
  */
 import type { PaymentSettings } from './pricing';
+import { fetchDocument, fetchPdf } from '@/lib/pdfParts';
 
 export type Section = {
   id: string;
@@ -140,34 +141,6 @@ export async function decideOrder(id: number, action: 'approve' | 'reject', reas
   return body.order;
 }
 
-/** Waits before asking again for a document whose connection dropped. */
-const DROPPED_RETRY_MS = [1000, 3000];
-
-/** What a statement that never arrived says, in place of "Failed to fetch". */
-export const DOCUMENT_LOST =
-  'The internet connection dropped before the statement reached this computer. Nothing saved was lost. Check the connection and press the button again.';
-
-/**
- * Ask for a document, and ask again when the connection drops on the way
- * (office, 2026-12-31: CRS 11's PDF was made twice on the server and never
- * arrived; the screen said "Failed to fetch"). A browser reports a dropped
- * connection as a TypeError, while reading the answer too, so `read` is inside
- * the retry. An answer the server gave, a refusal included, is never retried.
- */
-async function fetchDocument<T>(url: string, input: unknown, read: (res: Response) => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await read(
-        await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }),
-      );
-    } catch (e) {
-      if (!(e instanceof TypeError)) throw e;
-      if (attempt >= DROPPED_RETRY_MS.length) throw new Error(DOCUMENT_LOST);
-      await new Promise((r) => setTimeout(r, DROPPED_RETRY_MS[attempt]));
-    }
-  }
-}
-
 export async function renderStatements(input: {
   crsId: number;
   month: number;
@@ -191,13 +164,11 @@ export async function statementsPdf(input: {
   sectionIds: string[];
   purpose: 'print' | 'download';
 }): Promise<Blob> {
-  return fetchDocument('/api/statements/pdf', input, async (res) => {
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { error?: string; unpaid?: string[] };
-      throw new ApiError(res.status, body.error || `Request failed (${res.status}).`, body.unpaid ?? []);
-    }
-    return res.blob();
+  const pdf = await fetchPdf('/api/statements/pdf', input, async (res) => {
+    const body = (await res.json().catch(() => ({}))) as { error?: string; unpaid?: string[] };
+    return new ApiError(res.status, body.error || `Request failed (${res.status}).`, body.unpaid ?? []);
   });
+  return new Blob([pdf as BlobPart], { type: 'application/pdf' });
 }
 
 export async function saveSettings(s: PaymentSettings): Promise<PaymentSettings> {

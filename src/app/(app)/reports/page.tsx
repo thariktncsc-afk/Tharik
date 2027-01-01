@@ -16,6 +16,7 @@
  * was always 0 — noted in pvStatement.ts too).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { fetchPdf } from '@/lib/pdfParts';
 import { useAuth } from '@/lib/authClient';
 import { crsData, useStore, useUsers } from '@/lib/dataStore';
 import { shopStaffNames } from '@/lib/engine/staffAssignment';
@@ -326,18 +327,11 @@ export default function ReportsPage() {
    * ~250 KB; thirty in one answer would be too large) and zips them here.
    */
   const [pvDownload, setPvDownload] = useState<string | null>(null);
-  const fetchPvPdf = async (crsId: number, html: string): Promise<Uint8Array> => {
-    const res = await fetch('/api/pv/pdf', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ crsId, paper: pvPaper, period: pvPeriod?.label ?? '', html }),
-    });
-    if (!res.ok) {
+  const fetchPvPdf = (crsId: number, html: string): Promise<Uint8Array> =>
+    fetchPdf('/api/pv/pdf', { crsId, paper: pvPaper, period: pvPeriod?.label ?? '', html }, async (res) => {
       const b = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(b.error || `The PDF could not be made (${res.status}).`);
-    }
-    return new Uint8Array(await res.arrayBuffer());
-  };
+      return new Error(b.error || `The PDF could not be made (${res.status}).`);
+    });
   const saveFile = (data: Uint8Array, name: string, type: string) => {
     const url = URL.createObjectURL(new Blob([data as BlobPart], { type }));
     const a = document.createElement('a');
