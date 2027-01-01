@@ -17,6 +17,7 @@
     "verify:remittance": "node tools/verify-remittance.mjs",
     "verify:pv-period": "node tools/verify-pv-period.mjs",
     "verify:pv-excel": "node tools/verify-pv-excel.mjs",
+    "verify:pdf-parts": "node tools/verify-pdf-parts.mjs",
     "verify:admin-clear": "node tools/verify-admin-clear.mjs",
     "verify:pv-officer": "node tools/verify-pv-officer.mjs",
     "verify:activity": "node tools/verify-activity.mjs",

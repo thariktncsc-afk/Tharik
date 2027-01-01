@@ -399,33 +399,5 @@ console.log('\nThe first read fails (office, 2026-12-25: Monthly Entry drawn as 
   check('a client that cannot unpack gets it plain', same(await (await gzipJson(new Request('http://x'), big)).json(), big));
 }
 
-{
-  console.log('\nA statement whose connection drops');
-  const P = await import(pathToFileURL(join(root, 'src/lib/payments/client.ts')).href);
-  const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (fn) => realTimeout(fn, 0);
-  let asked = 0, plan = [];
-  globalThis.fetch = async () => {
-    const how = plan[asked++] ?? 'ok';
-    if (how === 'drop') throw new TypeError('Failed to fetch');
-    if (how === 'cut') return { ok: true, status: 200, blob: async () => { throw new TypeError('network error'); } };
-    if (how === 402) return { ok: false, status: 402, json: async () => ({ error: 'Not paid', unpaid: ['gunny'] }) };
-    return { ok: true, status: 200, blob: async () => 'PDF', json: async () => ({ sections: [] }) };
-  };
-  const run = async (p, fn = 'statementsPdf') => { asked = 0; plan = p; try { return { got: await P[fn]({}) }; } catch (e) { return { err: e }; } };
-  let r = await run(['drop']);
-  check('dropped before the answer: asked again, and the PDF arrives', r.got === 'PDF' && asked === 2);
-  r = await run(['cut', 'cut']);
-  check('cut half way through the PDF: asked again too', r.got === 'PDF' && asked === 3);
-  r = await run(['drop'], 'renderStatements');
-  check('Preview and Excel the same', !!r.got && asked === 2);
-  r = await run(['drop', 'drop', 'drop', 'drop']);
-  check('never reachable: three tries, then said in words', asked === 3 && r.err?.message === P.DOCUMENT_LOST && !/Failed to fetch/.test(r.err.message));
-  r = await run([402]);
-  check('a refusal is an answer: never asked again, the unpaid sheets kept', asked === 1 && r.err?.status === 402 && r.err.unpaid[0] === 'gunny');
-  globalThis.setTimeout = realTimeout;
-  globalThis.fetch = realFetch;
-}
-
 console.log(`\n${failures ? `${failures} FAILED` : 'LIVE SYNC OK'}`);
 process.exitCode = failures ? 1 : 0;

@@ -17,6 +17,7 @@ import { requireSession } from '@/lib/payments/server';
 import { buildStatements } from '@/lib/statements/renderServer';
 import { buildPrintDocument } from '@/lib/statements/printDoc';
 import { htmlToPdf } from '@/lib/statements/pdfServer';
+import { pdfAnswer } from '@/lib/pdfPartsServer';
 import { documentDraft } from '@/lib/activityLog/core';
 import { recordActivity } from '@/lib/activityLog/server';
 
@@ -56,12 +57,5 @@ export async function POST(req: Request) {
   ]);
 
   const file = `CRS${crsId}-${MONTHS[month]}-${year}-statements.pdf`;
-  return new NextResponse(Buffer.from(pdf), {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${file}"`,
-      'Cache-Control': 'no-store',
-    },
-  });
+  return pdfAnswer(pdf, { parts: body.parts === true, userId: Number(session.userId), fileName: file, inline: !download });
 }
