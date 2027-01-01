@@ -16,6 +16,7 @@
  * record's own figures (imported workbooks) over the kgs-derived ones.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { yearChoices } from '@/lib/dateFormat';
 import { useAuth } from '@/lib/authClient';
 import { crsData, useDataStatus, useStore } from '@/lib/dataStore';
 import { bagsOf, isCrs29, type Commodity, type DayEntry } from '@/lib/engine/commodities';
@@ -1092,7 +1093,7 @@ export default function MonthlyEntryPage() {
             <div>
               <label className="form-label">Year</label>
               <select value={String(year)} onChange={(e) => setYear(Number(e.target.value))}>
-                {[2025, 2026].map((y) => (
+                {yearChoices().map((y) => (
                   <option key={y} value={String(y)}>
                     {y}
                   </option>
