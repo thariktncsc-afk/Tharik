@@ -8,6 +8,18 @@
  * the American 09/29.
  */
 
+/** The first year the office keeps in this system. */
+const FIRST_YEAR = 2025;
+
+/**
+ * The years a Year box offers: every one up to this year, and in December next
+ * year too (office, 2027-01-01: Monthly Entry still ended at 2026).
+ */
+export function yearChoices(today: Date = new Date()): number[] {
+  const last = today.getFullYear() + (today.getMonth() === 11 ? 1 : 0);
+  return Array.from({ length: Math.max(1, last - FIRST_YEAR + 1) }, (_, i) => FIRST_YEAR + i);
+}
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** `2026-09-29` → `29-09-2026`. Anything that is not an ISO date comes back as it was ('' stays ''). */

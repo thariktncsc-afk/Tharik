@@ -66,6 +66,18 @@ console.log('\n2. Keyed by month, not yet closed: last month\'s published Closin
   check(`no sheet → the chain has nothing (${viaChain}); September publishes BRA Closing ${prev.a.BRA.close} — the carry`, viaChain === null && prev.a.BRA.close === 1000);
 }
 
+console.log('\n2b. Over the year: December 2026 → January 2027');
+{
+  const es = { '5_2026-12-31': sheet({ BRA: row({ open: 300, total: 300, sales: 80, close: 220 }) }) };
+  const ch = buildChainIndex(es, {}, [], 5);
+  check('a day-keyed shop opens January at December’s Closing', openingFor(ch, '2027-01-01', 'BRA', 'a').value === 220);
+  const { yearChoices } = await import(pathToFileURL(join(root, 'src/lib/dateFormat.ts')).href);
+  const J = JSON.stringify;
+  check('2027 is offered in January 2027, 2028 is not', J(yearChoices(new Date(2027, 0, 1))) === '[2025,2026,2027]');
+  check('December offers the next year', J(yearChoices(new Date(2026, 11, 1))) === '[2025,2026,2027]' && J(yearChoices(new Date(2026, 10, 30))) === '[2025,2026]');
+  for (const f of ['monthly-entry', 'statements']) check(`${f}: the Year box uses it, no typed list`, /yearChoices\(\)\.map/.test(readFileSync(join(root, `src/app/(app)/${f}/page.tsx`), 'utf8')) && !/\[2025, 2026/.test(readFileSync(join(root, `src/app/(app)/${f}/page.tsx`), 'utf8')));
+}
+
 console.log('\n3. Wiring');
 const page = readFileSync(join(root, 'src/app/(app)/monthly-entry/page.tsx'), 'utf8');
 check('last month is rebuilt for the carry (prevMerged)', /const prevMerged = useMemo\(/.test(page) && /rebuildMonthlyFromDaily\(crsId, pm, py,/.test(page));

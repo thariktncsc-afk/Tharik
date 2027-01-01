@@ -134,6 +134,20 @@ console.log('\n4. A month holding nothing passes the carry through');
   check(`October empty → November opens at September's 1: ${bags(st, 11).a.BRA.open}; next year too (Jan 2027: ${bags(st, 1, 2027).a.BRA.open})`, bags(st, 11).a.BRA.open === 1 && bags(st, 1, 2027).a.BRA.open === 1);
 }
 
+console.log('\n4b. A Receipt count typed on a register row: into January 2027, never into 2026');
+{
+  // 4985 kg from the register, typed as 100 bags (kgs ÷ 50 = 99) — CRS 26's case.
+  const typedIn = (m) => ({
+    entryStore: {}, inspectionStore: {},
+    meManualStore: { '23_9_2026': { a: { BRA: row({ open: 50, total: 50, close: 50, g_open: 1 }) }, b: {} }, [`23_${m}_2026`]: { a: { BRA: row({ open: 50, receipt: 4985, total: 5035, close: 5035, g_receipt: 100 }) }, b: {} } },
+    receiptStore: [{ id: 1, crsId: CRS, date: `2026-${String(m).padStart(2, '0')}-10`, items: { BRA: { qty: 4985 } } }],
+  });
+  const d = typedIn(12), o = typedIn(10);
+  const dec = bags(d, 12).a.BRA, jan = bags(d, 1, 2027).a.BRA, oct = bags(o, 10).a.BRA, nov = bags(o, 11).a.BRA;
+  check(`December shows ${dec.receipt} received, closes ${dec.close}; January opens ${jan.open}`, dec.receipt === 100 && dec.close === 101 && jan.open === 101);
+  check(`October closes ${oct.close}; November keeps the Opening it always had, ${nov.open}`, oct.close === 101 && nov.open === 100);
+}
+
 console.log('\n5. The first month, and rows that carry nothing');
 {
   const st = base();
