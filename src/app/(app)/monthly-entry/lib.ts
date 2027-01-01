@@ -395,6 +395,42 @@ export function remitMonthProblems(
 }
 
 /**
+ * POLY / C.BOX Issues typed in the Gunny table, after a save on Daily or
+ * Monthly Entry that moved the month's Empty Polythene Bag / Empty Card+Box
+ * sales (office, 2027-01-01). The two are one figure, and the LATER entry
+ * wins: a typed 32 used to stand while the day sheet said 33, and the next
+ * Gunny Save then wrote 32 back over the 33. The typed figure is dropped, so
+ * the row follows the sales again. It is kept
+ *   · when this save did not move those sales; and
+ *   · before the month's last day is saved, while it still covers what has
+ *     been sold — it is waiting for that day (engine/gunnySync.ts).
+ * 50 KG SS has no sales row and is never touched. Returns null when nothing
+ * is dropped.
+ */
+export function issuesFollowSales(
+  month: Record<string, GunnyRec> | undefined,
+  before: Partial<MonthlyBlock> | undefined,
+  after: Partial<MonthlyBlock> | undefined,
+  lastDaySaved: boolean,
+): Record<string, GunnyRec> | null {
+  if (!month) return null;
+  const sold = (b: Partial<MonthlyBlock> | undefined, id: string) => Math.round((Number((b?.a?.[id] as { sales?: unknown } | undefined)?.sales) || 0) * 1000) / 1000;
+  const next = { ...month };
+  let dropped = false;
+  for (const [item, commId] of Object.entries(ME_GUNNY_TO_COMM)) {
+    const typed = month[item]?.issues;
+    if (typed === undefined || typed === '') continue;
+    const now = sold(after, commId);
+    if (now === sold(before, commId) || now === Number(typed)) continue;
+    if (!lastDaySaved && now < Number(typed)) continue;
+    const { issues: _typed, ...rest } = month[item];
+    next[item] = rest;
+    dropped = true;
+  }
+  return dropped ? next : null;
+}
+
+/**
  * After a save that moves the month's SALES (Daily Entry, a receipt's
  * Gunny / Poly switch, a Monthly Entry month-close), the month's stored Gunny
  * copies — Receipt, Total, Closing — are brought up to the rule, and so is
