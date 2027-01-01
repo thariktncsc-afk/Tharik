@@ -1338,6 +1338,20 @@ be placed, nothing is sent.
   hidden Closing on the sheet goes below 0 by the sales — as it always has
   when those bags are sold on Daily Entry.
 
+### Typed POLY / C.BOX Issues give way to a later sale
+
+Office, 2027-01-01 (`issuesFollowSales`, monthly-entry/lib.ts;
+`verify:gunny-sync` §8).
+- **The fault**: CRS 27 December had POLY Issues 32 typed in Gunny. Daily
+  Sales was corrected to 33, Gunny stayed at 32 (a typed figure wins), and the
+  next Gunny Save wrote 32 back over the 33.
+- **Now the later entry wins.** A Daily Entry save or a month-close that moves
+  the month's Empty Polythene Bag / Card+Box sales drops the typed Issues, and
+  the row follows the sales again. Gunny Save still writes the other way.
+- Kept: when the save did not move those sales, and before the month's last
+  day is saved while the typed figure still covers what is sold. 50 KG SS is
+  never touched. Rule 5 judges a row without Issues by the sales.
+
 ### Gunny Receipt is counted from the saved sales
 
 Office, 2026-09-30 (`engine/gunnyPack.ts`, `npm run verify:gunny-receipt`).

@@ -41,7 +41,9 @@ export async function resolve(spec, ctx, next) {
 const imp = (p) => import(pathToFileURL(join(root, p)).href);
 const { syncGunnyToSales, gunnySyncNote } = await imp('src/lib/engine/gunnySync.ts');
 const { entryListsFor } = await imp('src/lib/engine/commodities.ts');
-const { gunnyMonthRecords, gunnyRowFor } = await imp('src/app/(app)/monthly-entry/lib.ts');
+const { gunnyMonthRecords, gunnyRowFor, issuesFollowSales, refreshGunnyMonths } = await imp('src/app/(app)/monthly-entry/lib.ts');
+const { PACK_BASE } = await imp('src/lib/engine/gunnyPack.ts');
+const { inspectStockWrite } = await imp('src/lib/stockGuard.ts');
 const { PROJECTION } = await imp('src/lib/engine/monthProjection.ts');
 
 let failures = 0;
@@ -146,7 +148,31 @@ check(`Gunny September: 50 KG SS ${g9.ss50.total}/${g9.ss50.closing}, POLY ${g9.
 check(`Gunny October opens at September's Closing: 50 KG SS ${oct10('ss50').opening}, POLY ${oct10('poly').opening}, C.BOX ${oct10('cbox').opening}`, oct10('ss50').opening === 299 && oct10('poly').opening === 0 && oct10('cbox').opening === 0);
 check('POLY / C.BOX Issues are not stored by the save (they follow the sales)', g9.poly.issues === undefined && g9.cbox.issues === undefined);
 
-console.log('\n8. Wiring');
+console.log('\n8. Typed Issues give way to a later sale (CRS 27 December 2026: Gunny 32, Daily 33)');
+const mon = (bag, box = 98) => ({ a: { SUGAR: row({ sales: 1650 }), PALM: row({ sales: 980 }), EMPTY_BAG: row({ sales: bag }), EMPTY_BOX: row({ sales: box }) }, b: {} });
+const gDec = { ss50: { opening: 717, issues: 5 }, poly: { opening: 0, openingAuto: true, issues: 32, receipt: 33, total: 33, closing: 1 }, cbox: { opening: 0, openingAuto: true, issues: 98, receipt: 98, total: 98, closing: 0 } };
+const f1 = issuesFollowSales(gDec, mon(32), mon(33), true);
+check('Daily 32 → 33: POLY follows, C.BOX and 50 KG SS as typed', f1 && !('issues' in f1.poly) && f1.cbox.issues === 98 && f1.ss50.issues === 5);
+const key27 = '27_12_2026';
+const upd = refreshGunnyMonths({ [key27]: f1, '27_1_2027': { poly: { opening: 1, openingAuto: true, closing: 1, total: 1, receipt: 0 } } }, 27, 12, 2026, { [key27]: mon(33) }, () => PACK_BASE);
+const poly27 = gunnyRowFor('poly', upd[key27], {}, undefined, {}, { SUGAR: 1650, EMPTY_BAG: 33 });
+check('the Gunny row: Receipt 33, Issues 33, Closing 0; January opens 0', poly27.issues === 33 && poly27.closing === 0 && upd[key27].poly.closing === 0 && upd['27_1_2027'].poly.opening === 0);
+check('the next Gunny Save sends 33 back, not 32', poly27.issues === 33);
+check('a save that did not move them keeps what was typed', issuesFollowSales(gDec, mon(33), mon(33), true) === null);
+check('before the last day is saved, typed Issues wait for it', issuesFollowSales(gDec, mon(0), mon(10), false) === null);
+check('…unless more is already sold than was typed', !!issuesFollowSales(gDec, mon(0), mon(40), false));
+check('a sale taken back to 0 is followed too', !('issues' in (issuesFollowSales(gDec, mon(32), mon(0), true)?.poly ?? { issues: 1 })));
+{
+  const before = { meGunnyStore: { [key27]: gDec }, monthlyStore: { [key27]: mon(32) }, receiptStore: [], salesCloseStore: {} };
+  const inc = { meGunnyStore: { [key27]: { ...upd[key27], ss50: gDec.ss50 } }, monthlyStore: { [key27]: mon(33) } };
+  const gunnySaid = (i) => inspectStockWrite(before, i, false).filter((v) => v.kind === 'gunny-locked');
+  check('the server takes it from a shop user', gunnySaid(inc).length === 0, JSON.stringify(gunnySaid(inc)));
+  const bad = { ...inc, meGunnyStore: { [key27]: { ...inc.meGunnyStore[key27], poly: { ...upd[key27].poly, closing: 7 } } } };
+  check('…and still refuses a Closing that does not add up', gunnySaid(bad).length > 0);
+}
+
+console.log('\n9. Wiring');
+check('Daily Entry and the month-close say what stood before the save', /refreshGunnyFor\(Number\(crsVal\), \[date, \.\.\.chained\.dates\], monthsBefore\)/.test(readFileSync(join(root, 'src/app/(app)/daily-entry/page.tsx'), 'utf8')) && /-01`\], monthsBefore\)/.test(readFileSync(join(root, 'src/app/(app)/monthly-entry/page.tsx'), 'utf8')));
 const gt = readFileSync(join(root, 'src/app/(app)/monthly-entry/GunnyTable.tsx'), 'utf8');
 const iSync = gt.indexOf('syncGunnyToSales(stores'), iGun = gt.indexOf('gunnyMonthRecords(merged');
 check('Gunny Save syncs first, then stores the gunny rows against the synced sales', iSync > 0 && iGun > iSync && /soldNow/.test(gt.slice(iGun - 200, iGun + 200)));
