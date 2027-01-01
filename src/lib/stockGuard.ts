@@ -475,7 +475,10 @@ function inspectGunnyWrite(
       if (!isObj(row)) continue;
       const wasRow = isObj(ownStored[itemId]) ? (ownStored[itemId] as Record<string, unknown>) : {};
       if (JSON.stringify(wasRow) === JSON.stringify(row)) continue;
-      const want = gunnyRowFor(itemId, ownStored, prevNow, salesClose, bags, sales, types);
+      // Issues left out (or cleared) follow the sales, whatever was typed before
+      // (office, 2027-01-01: a later sale replaces a typed POLY / C.BOX Issues).
+      const own = row.issues === undefined || row.issues === '' ? { ...ownStored, [itemId]: { ...(ownStored[itemId] ?? {}), issues: undefined } } : ownStored;
+      const want = gunnyRowFor(itemId, own, prevNow, salesClose, bags, sales, types);
       const say = (field: string, got: number, expected: number) =>
         out.push({
           store: 'meGunnyStore',

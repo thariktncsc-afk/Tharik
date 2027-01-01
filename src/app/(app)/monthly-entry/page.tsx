@@ -705,6 +705,8 @@ export default function MonthlyEntryPage() {
       lists,
       crsData.get<ReceiptRow[]>('receiptStore') ?? [],
     );
+    // As they stood before this save: Gunny Issues follow only what it moved.
+    const monthsBefore = { ...crsData.get<Record<string, MonthlyBlock>>('monthlyStore') };
     crsData.update<Record<string, MonthlyBlock>>('monthlyStore', (d) => {
       d[ctx.key] = next.merged;
     });
@@ -743,7 +745,7 @@ export default function MonthlyEntryPage() {
      */
     // The same rule Gunny Stock Management's own Save uses (lib.ts), from the
     // month just published — and the months after it re-carry its Closing.
-    refreshGunnyFor(ctx.crsId, [`${ctx.year}-${pad2(ctx.month)}-01`]);
+    refreshGunnyFor(ctx.crsId, [`${ctx.year}-${pad2(ctx.month)}-01`], monthsBefore);
     // The tick waits for the write to land — a refused or conflicting save
     // shows nothing. Nothing above this line changed.
     if (await crsData.saveConfirmed()) {

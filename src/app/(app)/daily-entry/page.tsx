@@ -817,6 +817,8 @@ export default function DailyEntryPage() {
     const freshInsp = crsData.get<Record<string, InspDay>>('inspectionStore') ?? {};
     const freshManual = crsData.get<Record<string, Partial<MonthlyBlock>>>('meManualStore') ?? {};
     const freshRcp = crsData.get<ReceiptRow[]>('receiptStore') ?? [];
+    // The months as they stood before this save: Gunny Issues follow only what it moved.
+    const monthsBefore = { ...crsData.get<Record<string, MonthlyBlock>>('monthlyStore') };
     const { merged, source } = rebuildMonthlyFromDaily(Number(crsVal), m, y, freshEntry, freshInsp as never, freshManual[`${crsVal}_${m}_${y}`], lists, freshRcp);
     const moKey = `${crsVal}_${m}_${y}`;
     crsData.update<Record<string, MonthlyBlock>>('monthlyStore', (d) => {
@@ -847,7 +849,7 @@ export default function DailyEntryPage() {
     for (const [store, value] of Object.entries(chained.patch)) crsData.set(store as never, value as never);
     // Gunny Stock follows the saved sales at once: the month's Receipt, Total
     // and Closing, and the next month's carried Opening (lib/gunnyRefresh.ts).
-    refreshGunnyFor(Number(crsVal), [date, ...chained.dates]);
+    refreshGunnyFor(Number(crsVal), [date, ...chained.dates], monthsBefore);
     const later = chained.dates.filter((ds) => ds > date);
 
     // The form now shows exactly what was saved — the baseline live sync
