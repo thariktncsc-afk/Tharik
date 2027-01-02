@@ -456,6 +456,16 @@ console.log('\n7. PV-only corrections (office, 2026-10-06): CRS 9 Gunny, CRS 7 W
       J(tup(w.AAY.bags)) === J([0, 49, 49, 30, 19]) && J({ ...w.AAY, bags: undefined, bagsFixed: undefined }) === J({ ...aay10, bags: undefined }) && w.WHEAT === wheat23 && PC.pvGunnyWithCorrection(10, od, g23, kind) === g23 && J(map10od) === snap10od);
   }
 
+  // CRS 12, the October – December 2026 PV, both (office, 2027-01-02): Wheat bags 21 + 73 = 94 − 61 = 33.
+  const wheat12 = police({ name: 'Wheat', open: 1027, receipt: 3683, total: 4710, issues: 3040, closing: 1670, bags: { open: 21, receipt: 72, total: 93, issues: 60, closing: 33 } });
+  const map12od = { WHEAT: wheat12, AAY: aay10 };
+  const snap12od = J(map12od);
+  for (const kind of ['manual', 'auto']) {
+    const w = PC.pvCommMapWithCorrection(12, od, map12od, kind);
+    check(`CRS 12 Oct–Dec ${kind} PV, Wheat bags: ${tup(w.WHEAT.bags).join(' / ')}; kgs, AAY, Gunny and the input untouched`,
+      J(tup(w.WHEAT.bags)) === J([21, 73, 94, 61, 33]) && J({ ...w.WHEAT, bags: undefined, bagsFixed: undefined }) === J({ ...wheat12, bags: undefined }) && w.AAY === aay10 && PC.pvGunnyWithCorrection(12, od, g23, kind) === g23 && J(map12od) === snap12od);
+  }
+
   // CRS 5, the July – September 2026 Manual PV (office, 2026-10-10): Palm Oil's Shortage BAGS 1 → 0 (13 L ÷ 10).
   const palm5 = { ...palm25, shortage: 13, closing: 15 };
   const map5 = { PALM: palm5, WHEAT: wheat15 };
