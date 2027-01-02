@@ -3926,6 +3926,10 @@ verify:pv-gunny` §7).
 - **CRS 23, October – December 2026 PV, Manual and Automatic** (office,
   2027-01-02): Wheat bags 8 + 82 = 90 − 79 = 11 → 8 + 81 = 89 − 78 = 11. Kgs
   and the Gunny section (50 KG SS Receipt 792) unchanged.
+- **CRS 10, October – December 2026 PV, Manual and Automatic** (office,
+  2027-01-02): AAY Rice bags 0 + 68 = 68 − 49 = 19 → 0 + 49 = 49 − 30 = 19. Kgs
+  and Gunny unchanged. The cause is in the data, left as it is: November's AAY
+  Receipt bags are typed 30 on Monthly Sales for 541 kg (11 bags).
 - **The other corrections, all on the July – September 2026 PV**:
 
   | Shop | PV | Row | Was | On the PV |

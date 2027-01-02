@@ -184,6 +184,15 @@ export const PV_BAG_CORRECTIONS: Record<string, { note: string; applies: Applies
     applies: 'manual',
     rows: { PHH_BRA: { receipt: 86, issues: 83, closing: 3 } },
   },
+  // CRS 10, the October – December 2026 PV, Manual and Automatic (office,
+  // 2027-01-02): AAY Rice bags 0 + 49 = 49 − 30 = 19 (the PV had 0 + 68 = 68
+  // − 49 = 19: November's Receipt bags are typed 30 on Monthly Sales for 541
+  // kg, 11 bags). Kgs and the Gunny section unchanged.
+  '10|2026-10|2026-12': {
+    note: 'office, 2027-01-02 — CRS 10 Oct–Dec 2026 PV only',
+    applies: 'both',
+    rows: { AAY: { receipt: 49, issues: 30, closing: 19 } },
+  },
   // CRS 23, the October – December 2026 PV, Manual and Automatic (office,
   // 2027-01-02): Wheat bags 8 + 81 = 89 − 78 = 11 (the PV had 8 + 82 = 90 −
   // 79 = 11). Kgs unchanged, and so is the Gunny section: 50 KG SS Receipt
