@@ -184,6 +184,15 @@ export const PV_BAG_CORRECTIONS: Record<string, { note: string; applies: Applies
     applies: 'manual',
     rows: { PHH_BRA: { receipt: 86, issues: 83, closing: 3 } },
   },
+  // CRS 23, the October – December 2026 PV, Manual and Automatic (office,
+  // 2027-01-02): Wheat bags 8 + 81 = 89 − 78 = 11 (the PV had 8 + 82 = 90 −
+  // 79 = 11). Kgs unchanged, and so is the Gunny section: 50 KG SS Receipt
+  // stays Monthly Sales' 792.
+  '23|2026-10|2026-12': {
+    note: 'office, 2027-01-02 — CRS 23 Oct–Dec 2026 PV only',
+    applies: 'both',
+    rows: { WHEAT: { receipt: 81, issues: 78, closing: 11 } },
+  },
   // CRS 5, the July – September 2026 Manual PV (office, 2026-10-10): Palm
   // Oil's "Shortage during the period" bags 1 → 0 (13 L ÷ 10). Its shortage
   // kgs (13) and every other cell as they were, as CRS 25's.

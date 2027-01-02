@@ -431,7 +431,20 @@ console.log('\n7. PV-only corrections (office, 2026-10-06): CRS 9 Gunny, CRS 7 W
   const [b23, k23] = bk(r23);
   check(`  printed: bags ${b23.join(' / ')}, kgs ${k23.join(' / ')}`, J(b23) === J(['0', '86', '86', '83', '3']) && J(k23) === J(['0', '4361', '4361', '4185', '176']));
   check('  the Automatic PV, another period and another shop: untouched',
-    PC.pvCommMapWithCorrection(23, quarter.months, map23, 'auto') === map23 && PC.pvCommMapWithCorrection(23, quarterByIndex(2026, 2).months, map23, 'manual') === map23 && PC.pvCommMapWithCorrection(22, quarter.months, map23, 'manual') === map23);
+    PC.pvCommMapWithCorrection(23, quarter.months, map23, 'auto') === map23 && PC.pvCommMapWithCorrection(23, quarterByIndex(2026, 3).months, map23, 'manual') === map23 && PC.pvCommMapWithCorrection(22, quarter.months, map23, 'manual') === map23);
+
+  // CRS 23, the October – December 2026 PV, both (office, 2027-01-02): Wheat bags 8 + 81 = 89 − 78 = 11; Gunny SS Receipt stays 792.
+  const od = quarterByIndex(2026, 2).months;
+  const wheat23 = police({ name: 'Wheat', open: 380.002, receipt: 4122, total: 4502.002, issues: 3950.002, closing: 552, bags: { open: 8, receipt: 82, total: 90, issues: 79, closing: 11 } });
+  const map23b = { WHEAT: wheat23, PHH_BRA: phh23 };
+  const snap23b = J(map23b);
+  const g23 = { ss50: { opening: 348, receipt: 792, total: 1140, issues: 550, closing: 590 }, poly: { opening: 0, receipt: 76, total: 76, issues: 76, closing: 0 }, cbox: { opening: 0, receipt: 224, total: 224, issues: 224, closing: 0 } };
+  for (const kind of ['manual', 'auto']) {
+    const w = PC.pvCommMapWithCorrection(23, od, map23b, kind);
+    check(`CRS 23 Oct–Dec ${kind} PV, Wheat bags: ${tup(w.WHEAT.bags).join(' / ')}; kgs, PHH BRA, Gunny (SS Receipt 792) and the input untouched`,
+      J(tup(w.WHEAT.bags)) === J([8, 81, 89, 78, 11]) && J({ ...w.WHEAT, bags: undefined, bagsFixed: undefined }) === J({ ...wheat23, bags: undefined }) && w.PHH_BRA === phh23 && PC.pvGunnyWithCorrection(23, od, g23, kind) === g23 && J(map23b) === snap23b);
+  }
+  check('  another shop: untouched', PC.pvCommMapWithCorrection(22, od, map23b, 'auto') === map23b);
 
   // CRS 5, the July – September 2026 Manual PV (office, 2026-10-10): Palm Oil's Shortage BAGS 1 → 0 (13 L ÷ 10).
   const palm5 = { ...palm25, shortage: 13, closing: 15 };
