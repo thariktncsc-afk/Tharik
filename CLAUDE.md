@@ -3923,7 +3923,10 @@ verify:pv-gunny` §7).
     the DSS and the statements;
   - the 3-Month PV's month-to-month chain check (pvQuarter.ts);
   - the database: nothing is written.
-- **The corrections, all on the July – September 2026 PV**:
+- **CRS 23, October – December 2026 PV, Manual and Automatic** (office,
+  2027-01-02): Wheat bags 8 + 82 = 90 − 79 = 11 → 8 + 81 = 89 − 78 = 11. Kgs
+  and the Gunny section (50 KG SS Receipt 792) unchanged.
+- **The other corrections, all on the July – September 2026 PV**:
 
   | Shop | PV | Row | Was | On the PV |
   | --- | --- | --- | --- | --- |
