@@ -291,12 +291,13 @@ export function pvNotesWithCorrection(crsId: number, months: Period, notes: stri
  * and no other police line changes. CRS 10: Police BRA (September: Receipt 2
  * bags of 143 kg, Sales 2 of 142.5 kg).
  * `from`: only a PV whose first month is this one or later, so a PV already
- * made keeps its 0s. CRS 17 (office, 2027-01-02): Police BRA from the October –
- * December 2026 PV on.
+ * made keeps its 0s. CRS 17 and CRS 27 (office, 2027-01-02): Police BRA from
+ * the October – December 2026 PV on.
  */
 export const PV_POLICE_OWN_BAGS: Record<number, { ids: string[]; from?: { month: number; year: number } }> = {
   10: { ids: ['PB_BRA'] },
   17: { ids: ['PB_BRA'], from: { month: 10, year: 2026 } },
+  27: { ids: ['PB_BRA'], from: { month: 10, year: 2026 } },
 };
 
 /**

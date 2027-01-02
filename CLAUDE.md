@@ -3992,6 +3992,8 @@ verify:pv-gunny` §7).
   - **CRS 17 Police BRA** (office, 2027-01-02), only on a PV that starts in
     October 2026 or later (`from`): October – December prints 1 + 4 = 5 − 5 =
     0 bags. Its earlier PVs and the year 2026-27 are unchanged.
+  - **CRS 27 Police BRA** (office, 2027-01-02), the same way from October 2026:
+    October – December prints 1 + 2 = 3 − 2 = 1 bag.
   - On the Manual PV the bags are the system months' only: the office's
     police PDFs carry no bags, so July / August add none.
   - The statements print police lines in kgs only (CRS Police, RBI, COLL),
