@@ -282,9 +282,13 @@ export function pvNotesWithCorrection(crsId: number, months: Period, notes: stri
  * commodities do. Every PV of that shop, Manual and Automatic; no other shop
  * and no other police line changes. CRS 10: Police BRA (September: Receipt 2
  * bags of 143 kg, Sales 2 of 142.5 kg).
+ * `from`: only a PV whose first month is this one or later, so a PV already
+ * made keeps its 0s. CRS 17 (office, 2027-01-02): Police BRA from the October –
+ * December 2026 PV on.
  */
-export const PV_POLICE_OWN_BAGS: Record<number, string[]> = {
-  10: ['PB_BRA'],
+export const PV_POLICE_OWN_BAGS: Record<number, { ids: string[]; from?: { month: number; year: number } }> = {
+  10: { ids: ['PB_BRA'] },
+  17: { ids: ['PB_BRA'], from: { month: 10, year: 2026 } },
 };
 
 /**
@@ -297,9 +301,12 @@ export function pvPoliceOwnBags<T extends { bags?: PeriodBags; bagsFixed?: boole
   crsId: number,
   commMap: Record<string, T>,
   bagsOf: () => Record<string, PeriodBags>,
+  months: Period,
 ): Record<string, T> {
-  const ids = PV_POLICE_OWN_BAGS[crsId];
-  if (!ids?.length) return commMap;
+  const own = PV_POLICE_OWN_BAGS[crsId];
+  if (!own) return commMap;
+  const { ids, from } = own;
+  if (from && !(months.length && months[0].year * 12 + months[0].month >= from.year * 12 + from.month)) return commMap;
   const bags = bagsOf();
   const out = { ...commMap };
   for (const id of ids) {

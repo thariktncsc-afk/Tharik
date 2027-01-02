@@ -168,8 +168,8 @@ console.log('\n7. PV-only corrections (office, 2026-10-06): CRS 9 Gunny, CRS 7 W
   check('pvQuarter (the system figures, the 3-Month PV\'s chain check) does not apply it', !/pvCorrections|pvGunnyWithCorrection/.test(pvq));
   const page = readFileSync(join(root, 'src/app/(app)/reports/page.tsx'), 'utf8');
   check('Reports lays the corrections over BOTH PVs, each saying which it is (Manual / Automatic)',
-    /commMap: pvCommMapWithCorrection\(crsId, pvPeriod\.months, pvPoliceOwnBags\(crsId, commMap, policeBagsFor\(crsId\)\), 'manual'\)/.test(page) && /gunny: pvGunnyWithCorrection\(crsId, pvPeriod\.months, gunny, 'manual'\)/.test(page) &&
-    /commMap: pvCommMapWithCorrection\(crsId, pvPeriod\.months, pvPoliceOwnBags\(crsId, agg\.commMap, policeBagsFor\(crsId\)\), 'auto'\)/.test(page) && /const gunny = pvGunnyWithCorrection\(crsId, pvPeriod\.months, pvPeriodGunny\([\s\S]{0,120}\), 'auto'\)/.test(page));
+    /commMap: pvCommMapWithCorrection\(crsId, pvPeriod\.months, pvPoliceOwnBags\(crsId, commMap, policeBagsFor\(crsId\), pvPeriod\.months\), 'manual'\)/.test(page) && /gunny: pvGunnyWithCorrection\(crsId, pvPeriod\.months, gunny, 'manual'\)/.test(page) &&
+    /commMap: pvCommMapWithCorrection\(crsId, pvPeriod\.months, pvPoliceOwnBags\(crsId, agg\.commMap, policeBagsFor\(crsId\), pvPeriod\.months\), 'auto'\)/.test(page) && /const gunny = pvGunnyWithCorrection\(crsId, pvPeriod\.months, pvPeriodGunny\([\s\S]{0,120}\), 'auto'\)/.test(page));
   check('CRS 9\'s Gunny is the MANUAL PV\'s only: the Automatic PV of the same quarter is untouched', PC.pvGunnyWithCorrection(9, quarter.months, system, 'auto') === system);
 
   // CRS 7, the July – September 2026 PV: Wheat BAGS 16 + 73 = 89 − 68 = 21; its kgs and every other row untouched.
@@ -239,14 +239,26 @@ console.log('\n7. PV-only corrections (office, 2026-10-06): CRS 9 Gunny, CRS 7 W
     PB_SUGAR: police({ name: 'Sugar (Police)', open: 2, receipt: 0, total: 2, issues: 0, closing: 2 }),
   };
   const snap10 = J(map10);
-  const own10 = PC.pvPoliceOwnBags(10, map10, () => ({ PB_BRA: { open: 0, receipt: 2, total: 2, issues: 2, closing: 0 } }));
+  const own10 = PC.pvPoliceOwnBags(10, map10, () => ({ PB_BRA: { open: 0, receipt: 2, total: 2, issues: 2, closing: 0 } }), quarter.months);
   const r10 = policeRow(own10, 'BRA Rice (Police)');
   check(`CRS 10 PV, BRA Rice (Police) bags / kgs: Opening ${r10.open.join(' / ')} · Receipt ${r10.receipt.join(' / ')} · Total ${r10.total.join(' / ')} · Issues ${r10.issues.join(' / ')} · Balance ${r10.balance.join(' / ')}`,
     J(r10) === J({ open: ['0', '36.500'], receipt: ['2', '143'], total: ['2', '179.500'], issues: ['2', '142.500'], balance: ['0', '37'] }));
   check('  …Sugar (Police) still prints 0 bags, the input map untouched', own10.PB_SUGAR === map10.PB_SUGAR && J(map10) === snap10);
-  check('  no other shop: CRS 11 / 1 police lines unchanged by this list', PC.pvPoliceOwnBags(11, map10, () => ({ PB_BRA: { open: 9, receipt: 9, total: 9, issues: 9, closing: 9 } })) === map10 && PC.pvPoliceOwnBags(1, map10, () => ({})) === map10);
-  const stacked = PC.pvCommMapWithCorrection(11, quarter.months, PC.pvPoliceOwnBags(11, map11, () => ({})), 'auto');
+  check('  no other shop: CRS 11 / 1 police lines unchanged by this list', PC.pvPoliceOwnBags(11, map10, () => ({ PB_BRA: { open: 9, receipt: 9, total: 9, issues: 9, closing: 9 } }), quarter.months) === map10 && PC.pvPoliceOwnBags(1, map10, () => ({}), quarter.months) === map10);
+  const stacked = PC.pvCommMapWithCorrection(11, quarter.months, PC.pvPoliceOwnBags(11, map11, () => ({}), quarter.months), 'auto');
   check('  a PV correction still adds on top (CRS 11: +1 / +1 over its 0s)', J(policeRow(stacked, 'BRA Rice (Police)').receipt) === J(['1', '54']));
+
+  // CRS 17 (office, 2027-01-02): Police BRA prints its own bags from the October – December 2026 PV on; earlier PVs keep their 0s.
+  const map17od = { PB_BRA: police({ name: 'BRA Rice (Police)', open: 44.574, receipt: 282, total: 326.574, issues: 295.5, closing: 31.074 }), PB_SUGAR: map10.PB_SUGAR };
+  const snap17od = J(map17od);
+  const bags17od = () => ({ PB_BRA: { open: 1, receipt: 4, total: 5, issues: 5, closing: 0 }, PB_SUGAR: { open: 7, receipt: 7, total: 14, issues: 7, closing: 7 } });
+  const own17od = PC.pvPoliceOwnBags(17, map17od, bags17od, quarterByIndex(2026, 2).months);
+  const r17od = policeRow(own17od, 'BRA Rice (Police)');
+  check(`CRS 17 Oct–Dec PV, BRA Rice (Police) bags: ${[r17od.open, r17od.receipt, r17od.total, r17od.issues, r17od.balance].map((x) => x[0]).join(' / ')}; kgs as they were, Sugar (Police) 0`,
+    J(r17od) === J({ open: ['1', '44.574'], receipt: ['4', '282'], total: ['5', '326.574'], issues: ['5', '295.500'], balance: ['0', '31.074'] }) && own17od.PB_SUGAR === map17od.PB_SUGAR && J(map17od) === snap17od);
+  check('  …the next quarter too; July – September 2026 and the year 2026-27 untouched',
+    PC.pvPoliceOwnBags(17, map17od, bags17od, quarterByIndex(2026, 3).months).PB_BRA.bagsFixed === true &&
+      PC.pvPoliceOwnBags(17, map17od, bags17od, quarter.months) === map17od && PC.pvPoliceOwnBags(17, map17od, bags17od, [{ month: 4, year: 2026 }, { month: 3, year: 2027 }]) === map17od);
 
   // CRS 10, the July – September 2026 Manual PV: Police BRA Receipt 5, Issues 5 bags (set — not added to its own 2 / 2).
   const manual10 = PC.pvCommMapWithCorrection(10, quarter.months, own10, 'manual');

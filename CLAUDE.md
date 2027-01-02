@@ -3986,6 +3986,9 @@ verify:pv-gunny` §7).
     still adds on top.
   - **CRS 10 Police BRA**: September Receipt 2 bags of 143 kg, Sales 2 of
     142.5, so the PV prints 0 / 2 / 2 / 2 / 0 bags.
+  - **CRS 17 Police BRA** (office, 2027-01-02), only on a PV that starts in
+    October 2026 or later (`from`): October – December prints 1 + 4 = 5 − 5 =
+    0 bags. Its earlier PVs and the year 2026-27 are unchanged.
   - On the Manual PV the bags are the system months' only: the office's
     police PDFs carry no bags, so July / August add none.
   - The statements print police lines in kgs only (CRS Police, RBI, COLL),
