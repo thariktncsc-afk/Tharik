@@ -273,7 +273,7 @@ console.log('\n7. PV-only corrections (office, 2026-10-06): CRS 9 Gunny, CRS 7 W
     check(`  …BRA Rice's kgs and the input untouched${kind === 'manual' ? '; Police BRA still 5 / 5 bags (bags only — its kgs as before)' : ''}`,
       (kind === 'manual' ? J({ ...m.BRA, bags: undefined, bagsFixed: undefined }) === J({ ...map10k.BRA, bags: undefined }) : m.BRA === map10k.BRA) && J(map10k) === snap10k && (kind !== 'manual' || (m.PB_BRA.bags.receipt === 5 && m.PB_BRA.receipt === map10k.PB_BRA.receipt && m.PB_BRA.closing === map10k.PB_BRA.closing)));
   }
-  check('  another period of CRS 10: OAP FRK untouched', PC.pvCommMapWithCorrection(10, quarterByIndex(2026, 2).months, map10k, 'auto') === map10k);
+  check('  another period of CRS 10: OAP FRK untouched', PC.pvCommMapWithCorrection(10, quarterByIndex(2026, 3).months, map10k, 'auto') === map10k);
   delete PC.PV_KG_CORRECTIONS['10|2026-7|2026-9'];
 
   // CRS 10, the July – September 2026 Manual PV: the GUNNY sheets' note "POLICE BRA 3 CONSIDER AS POLY" says 5.
@@ -300,7 +300,7 @@ console.log('\n7. PV-only corrections (office, 2026-10-06): CRS 9 Gunny, CRS 7 W
   check(`  printed: bags ${[braRow[5], braRow[9], braRow[12], braRow[14], braRow[23]].join(' / ')}, kgs ${[braRow[6], braRow[10], braRow[13], braRow[15], braRow[24]].join(' / ')}`,
     J([braRow[5], braRow[9], braRow[12], braRow[14], braRow[23]]) === J(['0', '259', '259', '259', '0']) && J([braRow[6], braRow[10], braRow[13], braRow[15], braRow[24]]) === J(['0', '12557', '12557', '12557', '0']));
   check('  the Automatic PV and another period: BRA Rice untouched',
-    PC.pvCommMapWithCorrection(10, quarter.months, map10b, 'auto').BRA === bra10 && PC.pvCommMapWithCorrection(10, quarterByIndex(2026, 2).months, map10b, 'manual') === map10b);
+    PC.pvCommMapWithCorrection(10, quarter.months, map10b, 'auto').BRA === bra10 && PC.pvCommMapWithCorrection(10, quarterByIndex(2026, 3).months, map10b, 'manual') === map10b);
   const g10 = { ss50: { opening: 1156, receipt: 901, total: 2057, issues: 0, closing: 2057 }, poly: { opening: 3, receipt: 68, total: 71, issues: 71, closing: 0 }, cbox: { opening: 0, receipt: 219, total: 219, issues: 219, closing: 0 } };
   const g10snap = J(g10);
   const pv10 = PC.pvGunnyWithCorrection(10, quarter.months, g10, 'manual');
@@ -445,6 +445,16 @@ console.log('\n7. PV-only corrections (office, 2026-10-06): CRS 9 Gunny, CRS 7 W
       J(tup(w.WHEAT.bags)) === J([8, 81, 89, 78, 11]) && J({ ...w.WHEAT, bags: undefined, bagsFixed: undefined }) === J({ ...wheat23, bags: undefined }) && w.PHH_BRA === phh23 && PC.pvGunnyWithCorrection(23, od, g23, kind) === g23 && J(map23b) === snap23b);
   }
   check('  another shop: untouched', PC.pvCommMapWithCorrection(22, od, map23b, 'auto') === map23b);
+
+  // CRS 10, the October – December 2026 PV, both (office, 2027-01-02): AAY Rice bags 0 + 49 = 49 − 30 = 19.
+  const aay10 = police({ name: 'AAY Rice', open: 0, receipt: 2441, total: 2441, issues: 1491, closing: 950, bags: { open: 0, receipt: 68, total: 68, issues: 49, closing: 19 } });
+  const map10od = { AAY: aay10, WHEAT: wheat23 };
+  const snap10od = J(map10od);
+  for (const kind of ['manual', 'auto']) {
+    const w = PC.pvCommMapWithCorrection(10, od, map10od, kind);
+    check(`CRS 10 Oct–Dec ${kind} PV, AAY Rice bags: ${tup(w.AAY.bags).join(' / ')}; kgs, Wheat, Gunny and the input untouched`,
+      J(tup(w.AAY.bags)) === J([0, 49, 49, 30, 19]) && J({ ...w.AAY, bags: undefined, bagsFixed: undefined }) === J({ ...aay10, bags: undefined }) && w.WHEAT === wheat23 && PC.pvGunnyWithCorrection(10, od, g23, kind) === g23 && J(map10od) === snap10od);
+  }
 
   // CRS 5, the July – September 2026 Manual PV (office, 2026-10-10): Palm Oil's Shortage BAGS 1 → 0 (13 L ÷ 10).
   const palm5 = { ...palm25, shortage: 13, closing: 15 };
