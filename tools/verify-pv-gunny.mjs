@@ -260,6 +260,15 @@ console.log('\n7. PV-only corrections (office, 2026-10-06): CRS 9 Gunny, CRS 7 W
     PC.pvPoliceOwnBags(17, map17od, bags17od, quarterByIndex(2026, 3).months).PB_BRA.bagsFixed === true &&
       PC.pvPoliceOwnBags(17, map17od, bags17od, quarter.months) === map17od && PC.pvPoliceOwnBags(17, map17od, bags17od, [{ month: 4, year: 2026 }, { month: 3, year: 2027 }]) === map17od);
 
+  // CRS 27 (office, 2027-01-02): the same, from the October – December 2026 PV on.
+  const map27od = { PB_BRA: police({ name: 'BRA Rice (Police)', open: 44, receipt: 142, total: 186, issues: 142, closing: 44 }), PB_SUGAR: map10.PB_SUGAR };
+  const snap27od = J(map27od);
+  const bags27od = () => ({ PB_BRA: { open: 1, receipt: 2, total: 3, issues: 2, closing: 1 } });
+  const own27od = PC.pvPoliceOwnBags(27, map27od, bags27od, quarterByIndex(2026, 2).months);
+  const r27od = policeRow(own27od, 'BRA Rice (Police)');
+  check(`CRS 27 Oct–Dec PV, BRA Rice (Police) bags: ${[r27od.open, r27od.receipt, r27od.total, r27od.issues, r27od.balance].map((x) => x[0]).join(' / ')}; kgs as they were; July – September 2026 untouched`,
+    J(r27od) === J({ open: ['1', '44'], receipt: ['2', '142'], total: ['3', '186'], issues: ['2', '142'], balance: ['1', '44'] }) && own27od.PB_SUGAR === map27od.PB_SUGAR && J(map27od) === snap27od && PC.pvPoliceOwnBags(27, map27od, bags27od, quarter.months) === map27od);
+
   // CRS 10, the July – September 2026 Manual PV: Police BRA Receipt 5, Issues 5 bags (set — not added to its own 2 / 2).
   const manual10 = PC.pvCommMapWithCorrection(10, quarter.months, own10, 'manual');
   const m10 = policeRow(manual10, 'BRA Rice (Police)');
