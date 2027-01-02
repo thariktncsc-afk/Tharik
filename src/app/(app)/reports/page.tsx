@@ -268,7 +268,7 @@ export default function ReportsPage() {
       const officer = resolveForStatement(pvOfficerStore, crsId);
       return buildPVTable({
         // Any PV-only correction the office set for THIS PV, Automatic included (pvCorrections.ts).
-        commMap: pvCommMapWithCorrection(crsId, pvPeriod.months, pvPoliceOwnBags(crsId, agg.commMap, policeBagsFor(crsId)), 'auto'),
+        commMap: pvCommMapWithCorrection(crsId, pvPeriod.months, pvPoliceOwnBags(crsId, agg.commMap, policeBagsFor(crsId), pvPeriod.months), 'auto'),
         periodLabel: pvPeriod.rangeLabel,
         crsId,
         crsName: shops[crsId - 1]?.name ?? '',
@@ -300,7 +300,7 @@ export default function ReportsPage() {
       return buildPVTable({
         // The chained quarter's rows and Gunny, then any PV-only correction
         // the office set for this shop's PV (pvCorrections.ts) — this PV's alone.
-        commMap: pvCommMapWithCorrection(crsId, pvPeriod.months, pvPoliceOwnBags(crsId, commMap, policeBagsFor(crsId)), 'manual'),
+        commMap: pvCommMapWithCorrection(crsId, pvPeriod.months, pvPoliceOwnBags(crsId, commMap, policeBagsFor(crsId), pvPeriod.months), 'manual'),
         periodLabel: pvPeriod.rangeLabel,
         crsId,
         crsName: shops[crsId - 1]?.name ?? '',
