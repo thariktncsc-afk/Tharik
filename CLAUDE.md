@@ -3933,6 +3933,9 @@ verify:pv-gunny` §7).
 - **CRS 12, October – December 2026 PV, Manual and Automatic** (office,
   2027-01-02): Wheat bags 21 + 72 = 93 − 60 = 33 → 21 + 73 = 94 − 61 = 33. Kgs
   and Gunny unchanged.
+- **CRS 20, October – December 2026 PV, Manual and Automatic** (office,
+  2027-01-02): AAY Sugar bags 0 + 2 = 2 − 2 = 0 → 0 + 3 = 3 − 3 = 0. Kgs and
+  Gunny unchanged.
 - **The other corrections, all on the July – September 2026 PV**:
 
   | Shop | PV | Row | Was | On the PV |

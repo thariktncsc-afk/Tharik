@@ -201,6 +201,14 @@ export const PV_BAG_CORRECTIONS: Record<string, { note: string; applies: Applies
     applies: 'both',
     rows: { WHEAT: { receipt: 73, issues: 61, closing: 33 } },
   },
+  // CRS 20, the October – December 2026 PV, Manual and Automatic (office,
+  // 2027-01-02): AAY Sugar bags 0 + 3 = 3 − 3 = 0 (the PV had 0 + 2 = 2 − 2 =
+  // 0). Kgs and the Gunny section unchanged.
+  '20|2026-10|2026-12': {
+    note: 'office, 2027-01-02 — CRS 20 Oct–Dec 2026 PV only',
+    applies: 'both',
+    rows: { AAY_SUGAR: { receipt: 3, issues: 3, closing: 0 } },
+  },
   // CRS 23, the October – December 2026 PV, Manual and Automatic (office,
   // 2027-01-02): Wheat bags 8 + 81 = 89 − 78 = 11 (the PV had 8 + 82 = 90 −
   // 79 = 11). Kgs unchanged, and so is the Gunny section: 50 KG SS Receipt
